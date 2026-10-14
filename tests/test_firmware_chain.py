@@ -290,6 +290,27 @@ def test_connect_gives_up_after_the_attempts(firmware):
     network.fail_next_associations(0)
 
 
+def test_an_ethernet_rebuild_deactivates_the_chip_first(firmware, live_api, pico_fs):
+    comms = json.loads((pico_fs / "comms_config.json").read_text())
+    comms = {
+        "WifiOrEthernet": "ethernet",
+        "BaseUrl": comms["BaseUrl"],
+        "PicoBoardVariant": "PicoWiznetEth2040",
+    }
+    (pico_fs / "comms_config.json").write_text(json.dumps(comms))
+    meter = firmware["async_btu_main"].AsyncBtuMeter()
+    meter.boot()
+    first_nic = meter.link.nic
+    live_api.api.behavior = Behavior(Mode=ApiMode.NotFound)
+    tick_heartbeat(firmware, meter)
+    tick_heartbeat(firmware, meter)
+    assert meter.link.rebuilt
+    assert first_nic.deactivations == 1, (
+        "the old chip object is deactivated before the re-init"
+    )
+    assert meter.link.nic is not first_nic and meter.link.is_up()
+
+
 def test_params_retry_right_after_a_rebuild(firmware, live_api):
     network = sys.modules["network"]
     network.set_associates(False)
