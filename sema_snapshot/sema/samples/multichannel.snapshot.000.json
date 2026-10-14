@@ -1,0 +1,20 @@
+{
+  "TypeName": "multichannel.snapshot",
+  "Version": "000",
+  "HwUid": "pico_3a202a",
+  "ChannelNameList": [
+    "primary-flow",
+    "hp-lwt",
+    "hp-ewt"
+  ],
+  "MeasurementList": [
+    412,
+    4871,
+    4212
+  ],
+  "UnitList": [
+    "GpmTimes100",
+    "CelsiusTimes100",
+    "CelsiusTimes100"
+  ]
+}

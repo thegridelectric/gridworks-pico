@@ -15,5 +15,13 @@ initial_targets:
       versions: ["100", "110"]
     tank.module.params:
       versions: ["200", "210"]
-  enums:
-    spaceheat.telemetry.name: {}
+    multichannel.snapshot:
+      versions: ["000"]
+    microvolts:
+      versions: ["100"]
+    new.code:
+      versions: ["100"]
+    new.pico:
+      versions: ["100"]
+    pico.heartbeat:
+      versions: ["000"]
