@@ -1,17 +1,25 @@
 metadata:
   generated_from: indexes/public_registry.yaml
-  generated_at: '2026-10-14T18:41:31Z'
+  generated_at: '2026-10-14T19:12:56Z'
   note: Transitive closure of initial_targets
 initial_targets:
 - async.btu.params:100
 - async.btu.params:110
 - tank.module.params:200
 - tank.module.params:210
-- spaceheat.telemetry.name:007
+- multichannel.snapshot:000
+- microvolts:100
+- new.code:100
+- new.pico:100
+- pico.heartbeat:000
 worklist:
   formats:
     firmware.commit:
       path: definitions/formats/firmware.commit.yaml
+    mac.address:
+      path: definitions/formats/mac.address.yaml
+    non.negative.int:
+      path: definitions/formats/non.negative.int.yaml
     positive.float:
       path: definitions/formats/positive.float.yaml
     positive.int:
@@ -22,6 +30,9 @@ worklist:
     pico.board.variant:
       '000':
         path: definitions/enums/pico.board.variant/000.yaml
+    pico.reset.cause:
+      '000':
+        path: definitions/enums/pico.reset.cause/000.yaml
     spaceheat.telemetry.name:
       '007':
         path: definitions/enums/spaceheat.telemetry.name/007.yaml
@@ -31,6 +42,21 @@ worklist:
         path: definitions/types/async.btu.params/100.yaml
       '110':
         path: definitions/types/async.btu.params/110.yaml
+    microvolts:
+      '100':
+        path: definitions/types/microvolts/100.yaml
+    multichannel.snapshot:
+      '000':
+        path: definitions/types/multichannel.snapshot/000.yaml
+    new.code:
+      '100':
+        path: definitions/types/new.code/100.yaml
+    new.pico:
+      '100':
+        path: definitions/types/new.pico/100.yaml
+    pico.heartbeat:
+      '000':
+        path: definitions/types/pico.heartbeat/000.yaml
     tank.module.params:
       '200':
         path: definitions/types/tank.module.params/200.yaml

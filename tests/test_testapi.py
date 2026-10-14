@@ -85,7 +85,7 @@ async def test_malformed_params_are_refused_and_recorded(
     assert r.status == 400
 
 
-async def test_interim_words_validate_by_hand(api: PicoApi, client: TestClient):
+async def test_pico_posts_decode_through_the_codec(api: PicoApi, client: TestClient):
     r = await client.post("/primary-btu/pico-heartbeat", json=heartbeat())
     assert r.status == 200
     bad = heartbeat()

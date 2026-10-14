@@ -8,18 +8,59 @@ types:
     versioning_strategy: "literal"
     versions:
       "110":
-        summary: "- FirmwareCommit: add"
+        summary: >
+          - FirmwareCommit: add
+          - MacAddress: add
+          - ReadTemps: add
+          - HotChannelName, ColdChannelName, AsyncCaptureDeltaCelsiusX100: now optional, present iff ReadTemps
       "100":
         summary: >
           - PicoBoardVariant: add
           - MicropythonVersion: add
+
+  microvolts:
+    latest_version: "100"
+    versioning_strategy: "literal"
+    versions:
+      "100":
+        summary: "Registered from the shipped pico wire shape, version 100."
+
+  multichannel.snapshot:
+    latest_version: "000"
+    versioning_strategy: "literal"
+    versions:
+      "000":
+        summary: "Registered from the shipped pico wire shape, version 000."
+
+  new.code:
+    latest_version: "100"
+    versioning_strategy: "literal"
+    versions:
+      "100":
+        summary: "Registered from the shipped pico wire shape, version 100."
+
+  new.pico:
+    latest_version: "100"
+    versioning_strategy: "literal"
+    versions:
+      "100":
+        summary: "Registered from the shipped pico wire shape, version 100."
+
+  pico.heartbeat:
+    latest_version: "000"
+    versioning_strategy: "literal"
+    versions:
+      "000":
+        summary: "Initial Sema version."
 
   tank.module.params:
     latest_version: "210"
     versioning_strategy: "literal"
     versions:
       "210":
-        summary: "- FirmwareCommit: add"
+        summary: >
+          - FirmwareCommit: add
+          - MacAddress: add
       "200":
         summary: >
           - PicoBoardVariant: add
@@ -27,6 +68,12 @@ types:
 
 enums:
   pico.board.variant:
+    enum_type: "versioned"
+    note: "This enum is versioned; new versions are additive only."
+    versions:
+      "000": {}
+
+  pico.reset.cause:
     enum_type: "versioned"
     note: "This enum is versioned; new versions are additive only."
     versions:

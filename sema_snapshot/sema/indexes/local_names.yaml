@@ -1,6 +1,12 @@
 enums:
   pico.board.variant: pico.board.variant
+  pico.reset.cause: pico.reset.cause
   spaceheat.telemetry.name: spaceheat.telemetry.name
 types:
   async.btu.params: async.btu.params
+  microvolts: microvolts
+  multichannel.snapshot: multichannel.snapshot
+  new.code: new.code
+  new.pico: new.pico
+  pico.heartbeat: pico.heartbeat
   tank.module.params: tank.module.params

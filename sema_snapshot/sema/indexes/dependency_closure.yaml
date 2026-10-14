@@ -17,9 +17,46 @@ types:
       - pico.board.variant:000
       formats:
       - firmware.commit
+      - mac.address
       - positive.float
       - positive.int
       - spaceheat.name
+      types: []
+      versionless_types: []
+  microvolts:
+    '100':
+      enums: []
+      formats:
+      - spaceheat.name
+      types: []
+      versionless_types: []
+  multichannel.snapshot:
+    '000':
+      enums:
+      - spaceheat.telemetry.name:007
+      formats:
+      - spaceheat.name
+      types: []
+      versionless_types: []
+  new.code:
+    '100':
+      enums: []
+      formats:
+      - spaceheat.name
+      types: []
+      versionless_types: []
+  new.pico:
+    '100':
+      enums: []
+      formats: []
+      types: []
+      versionless_types: []
+  pico.heartbeat:
+    '000':
+      enums:
+      - pico.reset.cause:000
+      formats:
+      - non.negative.int
       types: []
       versionless_types: []
   tank.module.params:
@@ -36,6 +73,7 @@ types:
       - pico.board.variant:000
       formats:
       - firmware.commit
+      - mac.address
       - positive.int
       - spaceheat.name
       types: []

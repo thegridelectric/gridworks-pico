@@ -10,8 +10,9 @@ from typing import NamedTuple
 from aiohttp import web
 
 from pico_testapi.behavior import ApiMode, Behavior
-from pico_testapi.interim_words import INTERIM_WORDS
+from sema_snapshot.sema.base import SemaType, snake_to_pascal
 from sema_snapshot.sema.codec import SemaCodec
+from sema_snapshot.sema.enums.gw_str_enum import SemaEnum
 
 PARAMS_ROUTES = ("async-btu-params", "tank-module-params")
 PICO_ROUTES = (
@@ -120,16 +121,14 @@ class PicoApi:
         return self.record(actor, route, payload, web.Response())
 
     def validate(self, payload: dict) -> dict:
-        """The post's PascalCase dict, validated: through the codec for a
-        word in the snapshot, through the interim model otherwise."""
-        type_name = payload.get("TypeName")
-        if isinstance(type_name, str) and type_name in INTERIM_WORDS:
-            INTERIM_WORDS[type_name].model_validate(payload)
-            return dict(payload)
+        """The post's PascalCase dict, validated through the codec against
+        the snapshot."""
         try:
             decoded = self.codec.from_dict(payload, auto_upgrade=False)
         except Exception as e:
             raise ValueError(str(e)) from e
+        assert isinstance(decoded, SemaType)
+        refuse_unknown_enum_values(decoded, payload)
         return decoded.to_dict()
 
     def drop(
@@ -163,3 +162,25 @@ class PicoApi:
             )
         )
         return response
+
+
+def refuse_unknown_enum_values(decoded: SemaType, payload: dict) -> None:
+    """A sema decoder maps an enum value it does not know to the enum's
+    default, so a later vocabulary reaches an older consumer. The bench
+    is the other way round: the firmware under test SHALL post only
+    values the vocabulary has, so a value that decoded to something other
+    than itself is refused."""
+    for field in type(decoded).model_fields:
+        got = getattr(decoded, field)
+        sent = payload.get(snake_to_pascal(field))
+        if isinstance(got, SemaEnum):
+            if sent != got.value:
+                raise ValueError(
+                    f"{snake_to_pascal(field)}: {sent!r} is not a value of {got.enum_name()}"
+                )
+        elif isinstance(got, list) and got and isinstance(got[0], SemaEnum):
+            unknown = [s for s, g in zip(sent or [], got, strict=True) if s != g.value]
+            if unknown:
+                raise ValueError(
+                    f"{snake_to_pascal(field)}: {unknown} are not values of {got[0].enum_name()}"
+                )

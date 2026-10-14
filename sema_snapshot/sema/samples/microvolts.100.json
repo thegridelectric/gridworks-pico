@@ -1,0 +1,15 @@
+{
+  "TypeName": "microvolts",
+  "Version": "100",
+  "HwUid": "pico_1a2b3c",
+  "AboutNodeNameList": [
+    "buffer-depth1",
+    "buffer-depth2",
+    "buffer-depth3"
+  ],
+  "MicroVoltsList": [
+    1792211,
+    1811450,
+    1830102
+  ]
+}

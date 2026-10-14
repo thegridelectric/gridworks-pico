@@ -10,11 +10,26 @@ enums:
       - async.btu.params:110
       - tank.module.params:200
       - tank.module.params:210
+  pico.reset.cause:
+    '000':
+      used_by:
+      - pico.heartbeat:000
+  spaceheat.telemetry.name:
+    '007':
+      used_by:
+      - multichannel.snapshot:000
 formats:
   firmware.commit:
     used_by:
     - async.btu.params:110
     - tank.module.params:210
+  mac.address:
+    used_by:
+    - async.btu.params:110
+    - tank.module.params:210
+  non.negative.int:
+    used_by:
+    - pico.heartbeat:000
   positive.float:
     used_by:
     - async.btu.params:100
@@ -29,5 +44,8 @@ formats:
     used_by:
     - async.btu.params:100
     - async.btu.params:110
+    - microvolts:100
+    - multichannel.snapshot:000
+    - new.code:100
     - tank.module.params:200
     - tank.module.params:210
