@@ -56,7 +56,7 @@ time, a params answer with `ReadTemps` either way.
 
 ```
 uv sync --all-groups
-uv run python -m pico_testapi --port 8000      # point a pico's BaseUrl here
-curl -X POST localhost:8000/_behavior -d '{"Mode": "Away", "AwayS": 60}'
+uv run python -m pico_testapi --port 8765      # point a pico's BaseUrl here
+curl -X POST localhost:8765/_behavior -d '{"Mode": "Away", "AwayS": 60}'
 ./ci.sh                                        # lint, types, tests
 ```

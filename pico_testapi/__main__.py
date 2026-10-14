@@ -1,4 +1,4 @@
-"""Run the test API on the bench: `uv run python -m pico_testapi --port 8000`.
+"""Run the test API on the bench: `uv run python -m pico_testapi --port 8765`.
 Posts are printed as they arrive; behaviour is set by POSTing a Behavior
 body to `/_behavior`."""
 
@@ -37,7 +37,7 @@ async def serve(port: int) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument("--port", type=int, default=8765)
     asyncio.run(serve(parser.parse_args().port))
 
 
