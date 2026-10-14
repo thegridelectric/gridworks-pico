@@ -6,6 +6,7 @@ import http.client
 import socket
 from urllib.parse import urlsplit
 
+import network
 import utime
 
 TIME_SCALE = 0.1
@@ -25,6 +26,8 @@ class Response:
 
 
 def post(url, data=None, headers=None, timeout=None):
+    if not network.link_is_up():
+        raise OSError("[Errno 113] EHOSTUNREACH")
     parts = urlsplit(url)
     real_timeout = None if timeout is None else timeout * TIME_SCALE
     conn = http.client.HTTPConnection(parts.hostname, parts.port, timeout=real_timeout)
