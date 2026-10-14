@@ -16,4 +16,4 @@ initial_targets:
     tank.module.params:
       versions: ["200", "210"]
   enums:
-    gw1.unit: {}
+    spaceheat.telemetry.name: {}

@@ -30,8 +30,8 @@ class Received(NamedTuple):
     """One post as the API saw it."""
 
     at_s: float
-    """time.time() at receipt; sub-second because the recovery chain's
-    timing is what the bench checks."""
+    """time.time() at receipt; sub-second because post timing is what the
+    bench checks."""
     actor: str | None
     """The actor node name in the path; None for `new-pico`."""
     route: str
