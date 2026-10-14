@@ -10,11 +10,6 @@
 # never runs against a broker. The vendored tree is GENERATED — never
 # hand-edit it; edit the seed (or the sema definitions) and re-run.
 #
-# --allow-staged: the params words at 110/210 are staging until they
-# promote, so this is a staging snapshot (marker in the indexes, README
-# banner). As bench tooling that never runs on a broker, the dev-only
-# rule is met.
-#
 # The build mechanics are the sema CLI's (`sema snapshot --help` is the
 # source of truth). The CLI refuses to run from a dirty sema checkout and
 # writes only under <sema>/output, so the snapshot is reproducible from
@@ -44,8 +39,8 @@ echo "==> seed:      ${SEED}"
 echo "==> package:   ${PACKAGE_NAME}"
 
 cd "${SEMA_REPO}"
-echo "==> sema snapshot prepare --allow-staged"
-uv run sema snapshot prepare --allow-staged "${SEED}"
+echo "==> sema snapshot prepare"
+uv run sema snapshot prepare "${SEED}"
 echo "==> sema snapshot build --package-name ${PACKAGE_NAME}"
 uv run sema snapshot build --package-name "${PACKAGE_NAME}"
 

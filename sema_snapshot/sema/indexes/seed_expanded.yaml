@@ -1,6 +1,6 @@
 metadata:
   generated_from: indexes/public_registry.yaml
-  generated_at: '2026-10-14T19:12:56Z'
+  generated_at: '2026-10-14T21:33:50Z'
   note: Transitive closure of initial_targets
 initial_targets:
 - async.btu.params:100
