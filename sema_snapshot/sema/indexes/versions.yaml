@@ -26,18 +26,16 @@ types:
           - MicropythonVersion: add
 
 enums:
-  gw1.unit:
-    enum_type: "versioned"
-    note: "This enum is versioned; new versions are additive only."
-    versions:
-      "002":
-        added_values:
-          - "DollarsX1000"
-          - "MilesPerHourX1000"
-          - "KilowattHoursX1000"
-
   pico.board.variant:
     enum_type: "versioned"
     note: "This enum is versioned; new versions are additive only."
     versions:
       "000": {}
+
+  spaceheat.telemetry.name:
+    enum_type: "versioned"
+    note: "This enum is versioned; new versions are additive only."
+    versions:
+      "007":
+        added_values:
+          - "BinaryState"

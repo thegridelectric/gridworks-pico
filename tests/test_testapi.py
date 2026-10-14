@@ -1,4 +1,4 @@
-"""The test API answers a pico the way the design says, in every mode."""
+"""The test API answers a pico as a scada would, in every mode."""
 
 import json
 import time
@@ -96,16 +96,16 @@ async def test_interim_words_validate_by_hand(api: PicoApi, client: TestClient):
         "HwUid": "pico_3a202a",
         "ChannelNameList": ["primary-flow"],
         "MeasurementList": [120],
-        "UnitList": ["GpmX100"],
+        "UnitList": ["GpmTimes100"],
         "TypeName": "multichannel.snapshot",
         "Version": "000",
     }
     r = await client.post("/primary-btu/multichannel-snapshot", json=snapshot)
     assert r.status == 200
-    snapshot["UnitList"] = ["GpmTimes100"]
+    snapshot["UnitList"] = ["GpmX100"]
     r = await client.post("/primary-btu/multichannel-snapshot", json=snapshot)
     assert r.status == 400
-    snapshot["UnitList"] = ["GpmX100"]
+    snapshot["UnitList"] = ["GpmTimes100"]
     snapshot["ChannelNameList"] = ["Primary Flow"]
     r = await client.post("/primary-btu/multichannel-snapshot", json=snapshot)
     assert r.status == 400

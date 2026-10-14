@@ -33,22 +33,6 @@ formats:
     description: "Single-segment lowercase identifier with optional internal hyphen-separated words"
 
 enums:
-  gw1.unit:
-    latest_version: "002"
-    owner: gridworks-energy
-    enum_type: "versioned"
-    description: "Measurement-unit vocabulary used for derived channels."
-
-    versions:
-      "002":
-        schema_url: "https://schemas.electricity.works/enums/gw1.unit/002"
-        created: "2026-06-05T10:00:00Z"
-        status: "published"
-        added_values:
-          - "DollarsX1000"
-          - "MilesPerHourX1000"
-          - "KilowattHoursX1000"
-
   pico.board.variant:
     latest_version: "000"
     owner: gridworks-energy
@@ -60,6 +44,20 @@ enums:
         schema_url: "https://schemas.electricity.works/enums/pico.board.variant/000"
         created: "2026-09-08T00:30:00Z"
         status: "published"
+
+  spaceheat.telemetry.name:
+    latest_version: "007"
+    owner: gridworks-energy
+    enum_type: "versioned"
+    description: "Legacy Spaceheat telemetry-name vocabulary for raw channels."
+
+    versions:
+      "007":
+        schema_url: "https://schemas.electricity.works/enums/spaceheat.telemetry.name/007"
+        created: "2024-12-06T00:00:00Z"
+        status: "published"
+        added_values:
+          - "BinaryState"
 
 types:
   async.btu.params:

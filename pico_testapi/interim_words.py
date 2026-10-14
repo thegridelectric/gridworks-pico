@@ -9,7 +9,7 @@ from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, StrictInt, field_validator, model_validator
 
-from sema_snapshot.sema.enums import Gw1Unit
+from sema_snapshot.sema.enums import SpaceheatTelemetryName
 from sema_snapshot.sema.property_format import SpaceheatName
 
 INTERIM_NOTE = "no sema word yet; retired by the word the class names"
@@ -35,19 +35,20 @@ class MultichannelSnapshot(InterimPost):
     HwUid: str
     ChannelNameList: list[SpaceheatName]
     MeasurementList: list[StrictInt]
-    UnitList: list[Gw1Unit]
+    UnitList: list[SpaceheatTelemetryName]
     TypeName: Literal["multichannel.snapshot"]
     Version: Literal["000"]
 
     @field_validator("UnitList", mode="before")
     @classmethod
-    def units_are_gw1_unit_values(cls, units: object) -> object:
+    def units_are_telemetry_names(cls, units: object) -> object:
         """The generated enum maps an unknown string to Unknown; a pico
-        that posts a unit outside gw1.unit is refused instead."""
+        that posts a unit outside spaceheat.telemetry.name is refused
+        instead."""
         if isinstance(units, list):
-            unknown = [u for u in units if u not in Gw1Unit.values()]
+            unknown = [u for u in units if u not in SpaceheatTelemetryName.values()]
             if unknown:
-                raise ValueError(f"not gw1.unit values: {unknown}")
+                raise ValueError(f"not spaceheat.telemetry.name values: {unknown}")
         return units
 
     @model_validator(mode="after")
