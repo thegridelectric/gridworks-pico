@@ -28,6 +28,12 @@ Unplug and then plug back in the pico, and then open Thonny and in the lower rig
  3. Type `urequests` into the search prompt
  4. Click on `urequests` when it comes up and then click on `install`. The `urequests` package will now be installed on the pico (in thonny, you should see `lib` in the drop-down window with a carrot; urequests is installed under that)
 
+Without Thonny, the same install from the laptop, with the board's serial device and no other program holding it:
+
+```
+uvx mpremote connect /dev/cu.usbmodemXXXX mip install requests urequests
+```
+
 After this you should be able to run the standard `provisioner.py` (after plugging into Ethernet and re-powering)
  ## Features
 
