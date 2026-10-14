@@ -1,79 +1,204 @@
 import os
-import gc
 import machine
-import network
 from machine import Pin
 import utime
 import ujson
 import ubinascii
-import urequests
 import math
 
 # ---------------------------------
 # Inline net.py code
 # ---------------------------------
 
+import gc
+import machine
+import network
+import os
+import ujson
+import urequests
+import utime
+
 CONNECT_TIMEOUT_S = 10
-
-_wlan = None
-_ethernet_nic = None
-
-
-def connect_to_wifi(name, password, timeout_s=CONNECT_TIMEOUT_S):
-    global _wlan
-    if _wlan is None:
-        _wlan = network.WLAN(network.STA_IF)
-    _wlan.active(True)
-    if not _wlan.isconnected():
-        print("Connecting to wifi...")
-        _wlan.connect(name, password)
-        start = utime.time()
-        while not _wlan.isconnected():
-            if utime.time() - start > timeout_s:
-                raise RuntimeError("Failed to connect to WiFi (timeout)")
-            utime.sleep_ms(500)
-    print(f"Connected to wifi {name}")
-
-
-def is_wifi_connected():
-    global _wlan
-    if _wlan is None:
-        _wlan = network.WLAN(network.STA_IF)
-    return _wlan.isconnected()
+POST_TIMEOUT_S = 5
+"""The bound on one post, Pico W only: at most half the heartbeat period,
+so a stalled post never overlaps the next heartbeat. The Wiznet driver
+blocks inside SPI and takes no timeout; a stalled Wiznet post is caught
+by the scada's rail cycle."""
+HEARTBEAT_PERIOD_S = 10
+FAILURES_PER_RECOVERY_STEP = 2
+"""Failed posts in a row before the link is rebuilt, and again after the
+rebuild before the pico resets itself."""
+SELF_RESET_BUDGET_S = 60
+"""Uptime a pico waits before its next self-reset, doubled for each
+self-reset in a row, capped at SELF_RESET_BUDGET_MAX_S."""
+SELF_RESET_BUDGET_MAX_S = 480
+SELF_RESET_MARKER = 0x5E1F5E1F
+"""Written to watchdog scratch 0 before every machine.reset(); it
+survives the reboot and clears on power-on. Scratch 1 counts the
+connectivity self-resets in a row. Scratch 0..3 are free to us; the
+SDK's reboot uses 4..7."""
 
 
-def connect_to_ethernet(timeout_s=CONNECT_TIMEOUT_S):
-    global _ethernet_nic
-    if _ethernet_nic is None:
-        _ethernet_nic = network.WIZNET5K()
-    for _ in range(3):
+def watchdog_scratch_addr(index):
+    base = 0x400D8000 if "RP2350" in os.uname().machine else 0x40058000
+    return base + 0x0C + 4 * index
+
+
+def read_reset_cause():
+    """Why this boot happened, as a pico.reset.cause value, and the number
+    of connectivity self-resets in a row. Clears the marker; a boot that
+    is not a self-reset also clears the count."""
+    marker_addr = watchdog_scratch_addr(0)
+    count_addr = watchdog_scratch_addr(1)
+    if machine.mem32[marker_addr] == SELF_RESET_MARKER:
+        machine.mem32[marker_addr] = 0
+        return "SelfReset", machine.mem32[count_addr]
+    machine.mem32[count_addr] = 0
+    if machine.reset_cause() == machine.WDT_RESET:
+        return "Watchdog", 0
+    return "PowerOn", 0
+
+
+def self_reset(count_it):
+    """machine.reset() with the marker set, so the next boot reports
+    SelfReset. Only the connectivity self-reset counts toward the backoff.
+    Called from the main loop only, never from a timer callback, so it
+    cannot interrupt a flash write."""
+    machine.mem32[watchdog_scratch_addr(0)] = SELF_RESET_MARKER
+    if count_it:
+        count_addr = watchdog_scratch_addr(1)
+        machine.mem32[count_addr] = machine.mem32[count_addr] + 1
+    machine.reset()
+
+
+def mac_address(nic):
+    return ":".join("{:02x}".format(b) for b in nic.config("mac"))
+
+
+class Link:
+    """The pico's one link, wifi or ethernet, and the failure count that
+    every post feeds. Two failed posts in a row rebuild the link; two
+    more after the rebuild ask for a self-reset, held until the uptime
+    budget the self-reset count sets has passed."""
+
+    def __init__(self, kind, wifi_name=None, wifi_password=None, self_reset_count=0):
+        self.kind = kind
+        self.wifi_name = wifi_name
+        self.wifi_password = wifi_password
+        self.self_reset_count = self_reset_count
+        self.failures = 0
+        self.rebuilt = False
+        self.nic = None
+
+    def connect(self, timeout_s=CONNECT_TIMEOUT_S):
+        if self.kind == "wifi":
+            self.connect_wifi(timeout_s)
+        else:
+            self.connect_ethernet(timeout_s)
+
+    def connect_wifi(self, timeout_s):
+        if self.nic is None:
+            self.nic = network.WLAN(network.STA_IF)
+        self.nic.active(True)
+        if not self.nic.isconnected():
+            print("Connecting to wifi...")
+            self.nic.connect(self.wifi_name, self.wifi_password)
+            start = utime.time()
+            while not self.nic.isconnected():
+                if utime.time() - start > timeout_s:
+                    raise RuntimeError("Failed to connect to WiFi (timeout)")
+                utime.sleep_ms(500)
+        print(f"Connected to wifi {self.wifi_name}")
+
+    def connect_ethernet(self, timeout_s):
+        if self.nic is None:
+            self.nic = network.WIZNET5K()
+        for _ in range(3):
+            try:
+                self.nic.active(True)
+                break
+            except:
+                utime.sleep_ms(500)
+        if not self.nic.isconnected():
+            print("Connecting to Ethernet...")
+            self.nic.ifconfig("dhcp")
+            start = utime.time()
+            while not self.nic.isconnected():
+                if utime.time() - start > timeout_s:
+                    raise RuntimeError("Failed to connect to Ethernet (timeout)")
+                utime.sleep_ms(500)
+        print("Connected to Ethernet")
+
+    def is_up(self):
+        return self.nic is not None and self.nic.isconnected()
+
+    def mac_address(self):
+        if self.nic is None:
+            self.nic = network.WLAN(network.STA_IF) if self.kind == "wifi" else network.WIZNET5K()
+        return mac_address(self.nic)
+
+    def post_timeout_s(self):
+        return POST_TIMEOUT_S if self.kind == "wifi" else None
+
+    def heard(self):
+        """A post got a 200: the failure count, the rebuild and the
+        self-reset count all start over."""
+        self.failures = 0
+        self.rebuilt = False
+        if self.self_reset_count:
+            self.self_reset_count = 0
+            machine.mem32[watchdog_scratch_addr(1)] = 0
+
+    def failed(self):
+        self.failures += 1
+
+    def needs_rebuild(self):
+        return not self.rebuilt and self.failures >= FAILURES_PER_RECOVERY_STEP
+
+    def wants_reset(self):
+        return self.rebuilt and self.failures >= 2 * FAILURES_PER_RECOVERY_STEP
+
+    def reset_budget_s(self):
+        if self.self_reset_count == 0:
+            return 0
+        return min(SELF_RESET_BUDGET_S * 2 ** (self.self_reset_count - 1), SELF_RESET_BUDGET_MAX_S)
+
+    def rebuild(self):
+        """Tear the link down and bring it up again: wifi deactivates and
+        reassociates, ethernet re-inits the chip; both take DHCP again."""
+        self.rebuilt = True
+        print(f"Rebuilding {self.kind} link after {self.failures} failed posts")
         try:
-            _ethernet_nic.active(True)
-            break
-        except:
-            utime.sleep_ms(500)
+            if self.kind == "wifi":
+                if self.nic is not None:
+                    self.nic.active(False)
+                self.nic = None
+                self.connect_wifi(CONNECT_TIMEOUT_S)
+            else:
+                self.nic = None
+                self.connect_ethernet(CONNECT_TIMEOUT_S)
+        except Exception as e:
+            print(f"Rebuild failed ({e})")
 
-    if not _ethernet_nic.isconnected():
-        print("Connecting to Ethernet...")
-        _ethernet_nic.ifconfig('dhcp')
-        start = utime.time()
-        while not _ethernet_nic.isconnected():
-            if utime.time() - start > timeout_s:
-                raise RuntimeError("Failed to connect to Ethernet (timeout)")
-            utime.sleep_ms(500)
-    print("Connected to Ethernet")
-
-
-def is_ethernet_connected():
-    global _ethernet_nic
-    if _ethernet_nic is None:
-        return False
-    return _ethernet_nic.isconnected()
+    def recover(self, uptime_s):
+        """The main loop's recovery step. Main loop only: the rebuild and
+        the self-reset happen here, never from a timer callback, so every
+        flash write has completed."""
+        if self.wants_reset():
+            if uptime_s >= self.reset_budget_s():
+                print(f"Self-reset after {self.failures} failed posts ({self.self_reset_count} in a row before this)")
+                self_reset(count_it=True)
+        elif self.needs_rebuild():
+            self.rebuild()
 
 
 class HttpClient:
-    def __init__(self, base_url):
+    """Posts to the scada; every post's outcome feeds the link, 200 as
+    heard, anything else as a failure."""
+
+    def __init__(self, base_url, link):
         self.base_url = base_url.rstrip("/")
+        self.link = link
 
     def _close(self, r):
         if r:
@@ -82,11 +207,15 @@ class HttpClient:
             except:
                 pass
 
+    def send(self, url, body):
+        timeout_s = self.link.post_timeout_s()
+        if timeout_s is None:
+            return urequests.post(url, data=body, headers={"Content-Type": "application/json"})
+        return urequests.post(url, data=body, headers={"Content-Type": "application/json"}, timeout=timeout_s)
+
     def post(self, path, payload, mode=0):
         # mode: 0=ignore body, 1=json, 2=bytes
-
         url = self.base_url + path
-        headers = {"Content-Type": "application/json"}
         body = ujson.dumps(payload)
 
         r = None
@@ -95,18 +224,23 @@ class HttpClient:
         content = None
 
         try:
-            r = urequests.post(url, data=body, headers=headers)
+            r = self.send(url, body)
             status = r.status_code
-
             if status == 200:
                 if mode == 2:
                     content = r.content
                 elif mode == 1:
                     text = r.text
         except:
+            self.link.failed()
             return None, None
         finally:
             self._close(r)
+
+        if status == 200:
+            self.link.heard()
+        else:
+            self.link.failed()
 
         if mode == 1 and text:
             try:
@@ -125,19 +259,73 @@ class HttpClient:
 
     def post_fire_and_forget(self, path, payload):
         url = self.base_url + path
-        headers = {"Content-Type": "application/json"}
         body = ujson.dumps(payload)
 
         r = None
         try:
-            r = urequests.post(url, data=body, headers=headers)
-            return r.status_code
+            r = self.send(url, body)
+            status = r.status_code
         except:
+            self.link.failed()
             return None
         finally:
             self._close(r)
             gc.collect()
+        if status == 200:
+            self.link.heard()
+        else:
+            self.link.failed()
+        return status
 
+
+class Heartbeat:
+    """A pico.heartbeat every HEARTBEAT_PERIOD_S. The timer callback only
+    marks one due; the main loop sends it, since a timer callback cannot
+    do network I/O. One due while the loop was busy goes as soon as the
+    loop returns."""
+
+    def __init__(self, http, actor_node_name, hw_uid, reset_cause):
+        self.http = http
+        self.actor_node_name = actor_node_name
+        self.hw_uid = hw_uid
+        self.reset_cause = reset_cause
+        self.boot_s = utime.time()
+        self.due = False
+        self.timer = machine.Timer(-1)
+
+    def start_timer(self):
+        self.timer.init(
+            period=HEARTBEAT_PERIOD_S * 1000,
+            mode=machine.Timer.PERIODIC,
+            callback=self.mark_due,
+        )
+
+    def mark_due(self, timer):
+        self.due = True
+
+    def uptime_s(self):
+        return utime.time() - self.boot_s
+
+    def post(self):
+        self.due = False
+        return self.http.post_fire_and_forget(
+            f"/{self.actor_node_name}/pico-heartbeat",
+            {
+                "HwUid": self.hw_uid,
+                "UptimeS": self.uptime_s(),
+                "ResetCause": self.reset_cause,
+                "TypeName": "pico.heartbeat",
+                "Version": "000",
+            },
+        )
+
+    def send_if_due(self):
+        if self.due:
+            self.post()
+
+# ---------------------------------
+# End of net.py
+# ---------------------------------
 
 # ---------------------------------
 # Constants and helper functions
@@ -165,8 +353,11 @@ ADC2_PIN = 28 # Current Transformer
 # Other constants
 SAMPLES = 1000
 NUM_SAMPLE_AVERAGES = 1
-RECONNECT_COOLDOWN_S = 30
 PARAMS_RETRY_S = 30
+FIRMWARE_COMMIT = "4d8f66bd2ac765d315b96e72184c0aaf6e82d5a3"
+"""Stamped by provisioner_generator.py with the commit the build is generated from."""
+TEMPERATURE_KEYS = ("HotChannelName", "ColdChannelName", "ThermistorBeta", "AsyncCaptureDeltaCelsiusX100")
+"""Present in app_config.json and the params post iff ReadTemps."""
 ADC_REF_V = 3.3
 R_FIXED_KOHMS = 5.6
 THERMISTOR_R0_KOHMS = 10
@@ -225,7 +416,10 @@ class AsyncBtuMeter:
         except:
             app_config = {}
         self.load_app_config(app_config)
-        self.http = HttpClient(base_url=self.base_url)
+        self.reset_cause, self_reset_count = read_reset_cause()
+        self.link = Link(self.wifi_or_ethernet, self.wifi_name, self.wifi_password, self_reset_count)
+        self.http = HttpClient(self.base_url, self.link)
+        self.heartbeat = Heartbeat(self.http, self.actor_node_name, self.hw_uid, self.reset_cause)
 
         # Flow measurement state
         self._tick_count = 0 # Only modified by pulse_callback (ISR)
@@ -269,25 +463,9 @@ class AsyncBtuMeter:
         self.last_pulse_us = None
         self.toss_measurement = False
 
-        # Reconnect
-        self.needs_reconnect = False
-        self.time_last_tried_to_reconnect = utime.time()
-
     # ---------------------------------
     # Communication
     # ---------------------------------
-
-    def try_to_reconnect(self):
-        self.time_last_tried_to_reconnect = utime.time()
-        try:
-            if self.wifi_or_ethernet == 'wifi':
-                if not is_wifi_connected():
-                    connect_to_wifi(self.wifi_name, self.wifi_password)
-            elif self.wifi_or_ethernet == 'ethernet':
-                if not is_ethernet_connected():
-                    connect_to_ethernet()
-        except Exception as e:
-            print(f"Error when trying to reconnect ({e})")
 
     def load_comms_config(self):
         '''Load the communication configuration file (WiFi/Ethernet and API URL)'''
@@ -342,8 +520,11 @@ class AsyncBtuMeter:
         self.actor_node_name = app_config.get("ActorNodeName", DEFAULT_ACTOR_NAME)
         prefix = self.actor_node_name.replace("-btu", "")
         self.flow_channel_name = app_config.get("FlowChannelName", f"{prefix}-flow")
-        self.hot_channel_name = app_config.get("HotChannelName", f"{prefix}-hot-temp")
-        self.cold_channel_name = app_config.get("ColdChannelName", f"{prefix}-cold-temp")
+        # A pico is flow-only until a params answer says ReadTemps; the
+        # temperature names exist only then.
+        self.read_temps = app_config.get("ReadTemps", False)
+        self.hot_channel_name = app_config.get("HotChannelName") if self.read_temps else None
+        self.cold_channel_name = app_config.get("ColdChannelName") if self.read_temps else None
         self.ct_channel_name = app_config.get("CtChannelName", None)
         self.send_hz = app_config.get("SendHz", False)
         self.read_ct_voltage = self.ct_channel_name is not None
@@ -361,26 +542,32 @@ class AsyncBtuMeter:
             print(f"Error saving app config: {e}")
 
     def current_async_btu_params(self):
-        return {
+        params = {
             "HwUid": self.hw_uid,
             "ActorNodeName": self.actor_node_name,
             "FlowChannelName": self.flow_channel_name,
             "SendHz": self.send_hz,
             "ReadCtVoltage": self.read_ct_voltage,
-            "HotChannelName": self.hot_channel_name,
-            "ColdChannelName": self.cold_channel_name,
-            "CtChannelName": self.ct_channel_name,
-            "ThermistorBeta": self.thermistor_beta,
+            "ReadTemps": self.read_temps,
             "CapturePeriodS": self.capture_period_s,
             "GallonsPerPulse": self.gallons_per_pulse,
             "AsyncCaptureDeltaGpmX100": self.async_capture_delta_gpm_x_100,
-            "AsyncCaptureDeltaCelsiusX100": self.async_capture_delta_celsius_x_100,
             "AsyncCaptureDeltaCtVoltsX100": self.async_capture_delta_ct_volts_x_100,
             "PicoBoardVariant": self.pico_board_variant,
             "MicropythonVersion": os.uname().release,
+            "FirmwareCommit": FIRMWARE_COMMIT,
+            "MacAddress": self.link.mac_address(),
             "TypeName": "async.btu.params",
-            "Version": "100"
+            "Version": "110"
         }
+        if self.read_ct_voltage:
+            params["CtChannelName"] = self.ct_channel_name
+        if self.read_temps:
+            params["HotChannelName"] = self.hot_channel_name
+            params["ColdChannelName"] = self.cold_channel_name
+            params["ThermistorBeta"] = self.thermistor_beta
+            params["AsyncCaptureDeltaCelsiusX100"] = self.async_capture_delta_celsius_x_100
+        return params
 
     def update_app_config(self, late=False):
         current = self.current_async_btu_params()
@@ -389,8 +576,6 @@ class AsyncBtuMeter:
             current,
             mode=1
         )
-        if status is None:
-            self.needs_reconnect = True
         if status != 200 or not updated_config:
             return False
 
@@ -398,6 +583,7 @@ class AsyncBtuMeter:
             "ActorNodeName",
             "FlowChannelName",
             "SendHz",
+            "ReadTemps",
             "HotChannelName",
             "ColdChannelName",
             "CtChannelName",
@@ -410,7 +596,7 @@ class AsyncBtuMeter:
         )
 
         changed = any(
-            k in updated_config and updated_config[k] != current[k]
+            k in updated_config and updated_config[k] != current.get(k)
             for k in PARAM_KEYS
         )
 
@@ -418,24 +604,22 @@ class AsyncBtuMeter:
             return True
 
         new_config = {
-            k: updated_config.get(k, current[k])
+            k: updated_config.get(k, current.get(k))
             for k in PARAM_KEYS
         }
+        if not new_config["ReadTemps"]:
+            for k in TEMPERATURE_KEYS:
+                new_config.pop(k, None)
 
         self.save_app_config(new_config)
         if late:
-            machine.reset()
+            self_reset(count_it=False)
         self.load_app_config(new_config)
 
         offset = updated_config.get("CaptureOffsetS")
         if isinstance(offset, (int, float)) and 0 <= offset < self.capture_period_s:
             self.capture_offset_seconds = offset
         return True
-
-    def link_is_up(self):
-        if self.wifi_or_ethernet == 'wifi':
-            return is_wifi_connected()
-        return is_ethernet_connected()
 
     # ---------------------------------
     # Code updates
@@ -453,8 +637,6 @@ class AsyncBtuMeter:
             payload,
             mode=2  # raw bytes
         )
-        if status is None:
-            self.needs_reconnect = True
         if status != 200 or not content:
             return
 
@@ -464,7 +646,7 @@ class AsyncBtuMeter:
 
         try:
             _atomic_write("main_update.py", content)
-            machine.reset()
+            self_reset(count_it=False)
         except Exception as e:
             print("Code update failed:", e)
 
@@ -680,8 +862,9 @@ class AsyncBtuMeter:
         # blocks for 3.5 ms, 3.5 ms, then 20 ms
 
         # print(f"Measuring temps and CT at tick {self._tick_count}")
-        self.hot = self.measure_temp(self.adc_hot) # ~3.5 ms
-        self.cold = self.measure_temp(self.adc_cold) # ~ 3.5 ms
+        if self.read_temps:
+            self.hot = self.measure_temp(self.adc_hot) # ~3.5 ms
+            self.cold = self.measure_temp(self.adc_cold) # ~ 3.5 ms
 
         if self.read_ct_voltage:
             self.pump_ct_voltage = self.measure_ct_voltage() # ~ 20 ms
@@ -818,8 +1001,6 @@ class AsyncBtuMeter:
             f"/{self.actor_node_name}/multichannel-snapshot",
             payload
         )
-        if status is None:
-            self.needs_reconnect = True
         if status != 200:
             return False
 
@@ -859,40 +1040,43 @@ class AsyncBtuMeter:
         except Exception as e:
             self.last_sync_report_s = utime.time()
         while True:
-            if self.needs_reconnect and utime.time() - self.time_last_tried_to_reconnect > RECONNECT_COOLDOWN_S:
-                self.needs_reconnect = False
-                self.try_to_reconnect()
-            if self.pending_async_check:
-                # Give pulse callback the chance to cleanly catch its first
-                # timestamp. Slowest ~ 15 Hz / 67 ms
-                utime.sleep_ms(100)
-                gpm_str = "None" if self.gpm is None else f"{self.gpm:.2f}"
-                # print(f"{gpm_str} gpm [{self.completed_tick_count} ticks in {self.completed_elapsed_ms} ms]")
-                self.report()
-                self.pending_async_check = False
-            if (not self.params_answered
-                    and self.link_is_up()
-                    and utime.time() - self.last_params_try > PARAMS_RETRY_S):
-                self.last_params_try = utime.time()
-                self.params_answered = self.update_app_config(late=True)
-            utime.sleep_ms(1) 
+            self.loop_once()
+            utime.sleep_ms(1)
 
-    def start(self):
+    def loop_once(self):
+        """One pass of the main loop: the heartbeat, the link's recovery
+        step, the data posts and the params retry, every network call
+        from here and never from a timer callback."""
+        self.heartbeat.send_if_due()
+        self.link.recover(self.heartbeat.uptime_s())
+        if self.pending_async_check:
+            # Give pulse callback the chance to cleanly catch its first
+            # timestamp. Slowest ~ 15 Hz / 67 ms
+            utime.sleep_ms(100)
+            self.report()
+            self.pending_async_check = False
+        if (not self.params_answered
+                and self.link.is_up()
+                and utime.time() - self.last_params_try > PARAMS_RETRY_S):
+            self.last_params_try = utime.time()
+            self.params_answered = self.update_app_config(late=True)
+
+    def boot(self):
+        """Join the LAN, say we are alive, then the two boot posts."""
         try:
-            if self.wifi_or_ethernet == 'wifi':
-                connect_to_wifi(self.wifi_name, self.wifi_password)
-            elif self.wifi_or_ethernet == 'ethernet':
-                connect_to_ethernet()
+            self.link.connect()
         except Exception as e:
             print(f"Initial connect failed ({e})")
-            self.needs_reconnect = True
-            self.time_last_tried_to_reconnect = 0
-        
+        self.heartbeat.post()
+        self.heartbeat.start_timer()
         self.update_code()
         self.params_answered = self.update_app_config()
         self.last_params_try = utime.time()
         self.start_timers()
-        self.report() 
+        self.report()
+
+    def start(self):
+        self.boot()
         self.main_loop()
 
 
