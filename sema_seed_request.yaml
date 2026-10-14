@@ -1,0 +1,19 @@
+# sema_seed_request.yaml
+#
+# Seed request for the test API's sema snapshot: every pico post that has
+# a sema word, at the versions the fleet firmware and the provisioner
+# post. The snapshot is what pico_testapi validates posts against;
+# regenerate it with:
+#
+#   scripts/regen_sema_snapshot.sh
+#
+# The dependency closure brings in the formats and enums.
+
+initial_targets:
+  types:
+    async.btu.params:
+      versions: ["100", "110"]
+    tank.module.params:
+      versions: ["200", "210"]
+  enums:
+    gw1.unit: {}

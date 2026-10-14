@@ -1,0 +1,123 @@
+metadata:
+  registry_version: "1.0"
+  last_updated: "2026-10-14T12:00:00Z"
+  maintainer: "gridworks-energy"
+
+formats:
+  firmware.commit:
+    owner: gridworks-energy
+    schema_url: "https://schemas.electricity.works/formats/firmware.commit"
+    created: "2026-09-21T19:50:00Z"
+    status: "published"
+    description: "The gridworks-pico commit a board's firmware was generated from: a 40-character lowercase git hash, optionally suffixed -dirty, or the literal unstamped"
+
+  positive.float:
+    owner: gridworks-energy
+    schema_url: "https://schemas.electricity.works/formats/positive.float"
+    created: "2026-03-30T16:00:00Z"
+    status: "published"
+    description: "Floating-point number strictly greater than zero"
+
+  positive.int:
+    owner: gridworks-energy
+    schema_url: "https://schemas.electricity.works/formats/positive.int"
+    created: "2024-09-02T15:00:00Z"
+    status: "published"
+    description: "Positive integer with non-coercive serialized validation"
+
+  spaceheat.name:
+    owner: gridworks-energy
+    schema_url: "https://schemas.electricity.works/formats/spaceheat.name"
+    created: "2024-09-02T15:00:00Z"
+    status: "published"
+    description: "Single-segment lowercase identifier with optional internal hyphen-separated words"
+
+enums:
+  gw1.unit:
+    latest_version: "002"
+    owner: gridworks-energy
+    enum_type: "versioned"
+    description: "Measurement-unit vocabulary used for derived channels."
+
+    versions:
+      "002":
+        schema_url: "https://schemas.electricity.works/enums/gw1.unit/002"
+        created: "2026-06-05T10:00:00Z"
+        status: "published"
+        added_values:
+          - "DollarsX1000"
+          - "MilesPerHourX1000"
+          - "KilowattHoursX1000"
+
+  pico.board.variant:
+    latest_version: "000"
+    owner: gridworks-energy
+    enum_type: "versioned"
+    description: "The physical microcontroller board a pico-based sensor module runs on: chip generation and wifi or wired ethernet. Default Unknown."
+
+    versions:
+      "000":
+        schema_url: "https://schemas.electricity.works/enums/pico.board.variant/000"
+        created: "2026-09-08T00:30:00Z"
+        status: "published"
+
+types:
+  async.btu.params:
+    latest_version: "110"
+    owner: gridworks-energy
+    versioning_strategy: "literal"
+    description: "The params handshake between an async-btu pico and its scada: the pico posts its parameters at boot and the scada answers with the values to run with."
+
+    versions:
+      "110":
+        schema_url: "https://schemas.electricity.works/types/async.btu.params/110"
+        created: "2026-09-21T19:50:00Z"
+        status: "staging"
+        summary: "- FirmwareCommit: add"
+        direct_dependencies:
+          structural:
+            - "firmware.commit"
+            - "pico.board.variant:000"
+            - "positive.float"
+            - "positive.int"
+            - "spaceheat.name"
+      "100":
+        schema_url: "https://schemas.electricity.works/types/async.btu.params/100"
+        created: "2026-09-11T00:30:00Z"
+        status: "published"
+        summary: "- PicoBoardVariant: add - MicropythonVersion: add"
+        direct_dependencies:
+          structural:
+            - "pico.board.variant:000"
+            - "positive.float"
+            - "positive.int"
+            - "spaceheat.name"
+
+  tank.module.params:
+    latest_version: "210"
+    owner: gridworks-energy
+    versioning_strategy: "literal"
+    description: "The params handshake between a tank-module pico and its scada: the pico posts its parameters at boot and the scada answers with the values to run with."
+
+    versions:
+      "210":
+        schema_url: "https://schemas.electricity.works/types/tank.module.params/210"
+        created: "2026-09-21T19:50:00Z"
+        status: "staging"
+        summary: "- FirmwareCommit: add"
+        direct_dependencies:
+          structural:
+            - "firmware.commit"
+            - "pico.board.variant:000"
+            - "positive.int"
+            - "spaceheat.name"
+      "200":
+        schema_url: "https://schemas.electricity.works/types/tank.module.params/200"
+        created: "2026-09-08T00:30:00Z"
+        status: "published"
+        summary: "- PicoBoardVariant: add - MicropythonVersion: add"
+        direct_dependencies:
+          structural:
+            - "pico.board.variant:000"
+            - "positive.int"
+            - "spaceheat.name"

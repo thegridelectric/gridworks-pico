@@ -1,0 +1,33 @@
+# GENERATED FILE - DO NOT EDIT
+# Generated from definitions/registry.yaml
+
+types: {}
+enums:
+  pico.board.variant:
+    '000':
+      used_by:
+      - async.btu.params:100
+      - async.btu.params:110
+      - tank.module.params:200
+      - tank.module.params:210
+formats:
+  firmware.commit:
+    used_by:
+    - async.btu.params:110
+    - tank.module.params:210
+  positive.float:
+    used_by:
+    - async.btu.params:100
+    - async.btu.params:110
+  positive.int:
+    used_by:
+    - async.btu.params:100
+    - async.btu.params:110
+    - tank.module.params:200
+    - tank.module.params:210
+  spaceheat.name:
+    used_by:
+    - async.btu.params:100
+    - async.btu.params:110
+    - tank.module.params:200
+    - tank.module.params:210

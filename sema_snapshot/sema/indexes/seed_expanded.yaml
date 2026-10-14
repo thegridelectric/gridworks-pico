@@ -1,0 +1,38 @@
+metadata:
+  generated_from: indexes/public_registry.yaml
+  generated_at: '2026-10-14T18:37:12Z'
+  note: Transitive closure of initial_targets
+initial_targets:
+- async.btu.params:100
+- async.btu.params:110
+- tank.module.params:200
+- tank.module.params:210
+- gw1.unit:002
+worklist:
+  formats:
+    firmware.commit:
+      path: definitions/formats/firmware.commit.yaml
+    positive.float:
+      path: definitions/formats/positive.float.yaml
+    positive.int:
+      path: definitions/formats/positive.int.yaml
+    spaceheat.name:
+      path: definitions/formats/spaceheat.name.yaml
+  enums:
+    gw1.unit:
+      '002':
+        path: definitions/enums/gw1.unit/002.yaml
+    pico.board.variant:
+      '000':
+        path: definitions/enums/pico.board.variant/000.yaml
+  types:
+    async.btu.params:
+      '100':
+        path: definitions/types/async.btu.params/100.yaml
+      '110':
+        path: definitions/types/async.btu.params/110.yaml
+    tank.module.params:
+      '200':
+        path: definitions/types/tank.module.params/200.yaml
+      '210':
+        path: definitions/types/tank.module.params/210.yaml

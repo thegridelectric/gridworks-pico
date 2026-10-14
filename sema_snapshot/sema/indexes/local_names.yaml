@@ -1,0 +1,6 @@
+enums:
+  gw1.unit: gw1.unit
+  pico.board.variant: pico.board.variant
+types:
+  async.btu.params: async.btu.params
+  tank.module.params: tank.module.params
