@@ -119,6 +119,9 @@ class AsyncBtuMeter:
 
         # Initialize last_sent values to force first send
         self.last_sent_gpm = -999
+        self.data_hold = False
+        """A data post failed; no data post goes before the next
+        heartbeat, so the failure count runs on the heartbeat's clock."""
         self.last_sent_hot = -999
         self.last_sent_cold = -999
         self.last_sent_pump_ct_voltage = -999
@@ -594,6 +597,8 @@ class AsyncBtuMeter:
     # ---------------------------------
 
     def report(self):
+        if self.data_hold:
+            return
         now_s = utime.time()
         time_since_sync = now_s  - self.last_sync_report_s
         send_sync = time_since_sync >= self.capture_period_s
@@ -683,6 +688,7 @@ class AsyncBtuMeter:
             payload
         )
         if status != 200:
+            self.data_hold = True
             return False
 
         if self.flow_channel_name in about_nodes:
@@ -728,7 +734,8 @@ class AsyncBtuMeter:
         """One pass of the main loop: the heartbeat, the link's recovery
         step, the data posts and the params retry, every network call
         from here and never from a timer callback."""
-        self.heartbeat.send_if_due()
+        if self.heartbeat.send_if_due():
+            self.data_hold = False
         self.link.recover(self.heartbeat.uptime_s())
         if self.pending_async_check:
             # Give pulse callback the chance to cleanly catch its first
@@ -738,8 +745,10 @@ class AsyncBtuMeter:
             self.pending_async_check = False
         if (not self.params_answered
                 and self.link.is_up()
-                and utime.time() - self.last_params_try > PARAMS_RETRY_S):
+                and (utime.time() - self.last_params_try > PARAMS_RETRY_S
+                     or self.link.rebuilds != self.rebuilds_at_params_try)):
             self.last_params_try = utime.time()
+            self.rebuilds_at_params_try = self.link.rebuilds
             self.params_answered = self.update_app_config(late=True)
 
     def boot(self):
@@ -753,6 +762,7 @@ class AsyncBtuMeter:
         self.update_code()
         self.params_answered = self.update_app_config()
         self.last_params_try = utime.time()
+        self.rebuilds_at_params_try = self.link.rebuilds
         self.start_timers()
         self.report()
 

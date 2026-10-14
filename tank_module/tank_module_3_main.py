@@ -91,6 +91,9 @@ class TankModule3:
         self.mv2 = None
         self.node_names = []
         self.microvolts_posted_time = utime.time()
+        self.data_hold = False
+        """A data post failed; no data post goes before the next
+        heartbeat, so the failure count runs on the heartbeat's clock."""
 
         # Synchronous reporting on the minute
         self.capture_offset_seconds = 0
@@ -305,6 +308,8 @@ class TankModule3:
             f"/{self.actor_node_name}/microvolts",
             payload
         )
+        if status != 200:
+            self.data_hold = True
         self.microvolts_posted_time = utime.time()
         
     def sync_report(self, timer):
@@ -330,7 +335,8 @@ class TankModule3:
         """One pass of the main loop: the heartbeat, the link's recovery
         step, the params retry and the voltage posts, every network call
         from here and never from a timer callback."""
-        self.heartbeat.send_if_due()
+        if self.heartbeat.send_if_due():
+            self.data_hold = False
         self.link.recover(self.heartbeat.uptime_s())
         if self.sync_flag and not self.sync_timer_first_period_done:
             self.sync_timer_first_period_done = True
@@ -341,12 +347,16 @@ class TankModule3:
             )
         if (not self.params_answered
                 and self.link.is_up()
-                and utime.time() - self.last_params_try > PARAMS_RETRY_S):
+                and (utime.time() - self.last_params_try > PARAMS_RETRY_S
+                     or self.link.rebuilds != self.rebuilds_at_params_try)):
             self.last_params_try = utime.time()
+            self.rebuilds_at_params_try = self.link.rebuilds
             self.params_answered = self.update_app_config(late=True)
         self.mv0 = self.adc_micros(self.adc0)
         self.mv1 = self.adc_micros(self.adc1)
         self.mv2 = self.adc_micros(self.adc2)
+        if self.data_hold:
+            return
         if abs(self.mv0 - self.prev_mv0) > self.async_capture_delta_micro_volts:
             self.post_microvolts(idx=0)
             self.prev_mv0 = self.mv0
@@ -371,6 +381,7 @@ class TankModule3:
         self.update_code()
         self.params_answered = self.update_app_config()
         self.last_params_try = utime.time()
+        self.rebuilds_at_params_try = self.link.rebuilds
         self.set_names()
         self.mv0 = self.adc_micros(self.adc0)
         self.mv1 = self.adc_micros(self.adc1)
