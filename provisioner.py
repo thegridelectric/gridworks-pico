@@ -199,8 +199,11 @@ class Link:
         return min(SELF_RESET_BUDGET_S * 2 ** (self.self_reset_count - 1), SELF_RESET_BUDGET_MAX_S)
 
     def rebuild(self):
-        \"\"\"Tear the link down and bring it up again: wifi deactivates and
-        reassociates, ethernet re-inits the chip; both take DHCP again.\"\"\"
+        \"\"\"Tear the link down and bring it up again: both kinds deactivate
+        the chip before letting go of it, then wifi reassociates and
+        ethernet re-inits the chip; both take DHCP again. A Wiznet chip
+        re-inited while still active reports a frame in flight
+        (`wiznet5k_send_ethernet: fatal error -5`).\"\"\"
         self.rebuilt = True
         self.rebuilds += 1
         print(f"Rebuilding {self.kind} link after {self.failures} failed posts")
@@ -211,6 +214,11 @@ class Link:
                 self.nic = None
                 self.connect_wifi(CONNECT_TIMEOUT_S)
             else:
+                if self.nic is not None:
+                    try:
+                        self.nic.active(False)
+                    except Exception:
+                        pass
                 self.nic = None
                 self.connect_ethernet(CONNECT_TIMEOUT_S)
         except Exception as e:
@@ -399,7 +407,7 @@ ADC2_PIN = 28
 
 # Other constants
 PARAMS_RETRY_S = 30
-FIRMWARE_COMMIT = "3f77beba35cbb942cf4d39fd7d0ea47e0d9c62b1"
+FIRMWARE_COMMIT = "4771c6e7cb0b3eb6c4c61f7e2da17b84b956ee4a-dirty"
 \"\"\"Stamped by provisioner_generator.py with the commit the build is generated from.\"\"\"
 ADC_REF_UV = 3_300_000
 
@@ -810,7 +818,7 @@ ADC2_PIN = 28 # Current Transformer
 SAMPLES = 1000
 NUM_SAMPLE_AVERAGES = 1
 PARAMS_RETRY_S = 30
-FIRMWARE_COMMIT = "3f77beba35cbb942cf4d39fd7d0ea47e0d9c62b1"
+FIRMWARE_COMMIT = "4771c6e7cb0b3eb6c4c61f7e2da17b84b956ee4a-dirty"
 \"\"\"Stamped by provisioner_generator.py with the commit the build is generated from.\"\"\"
 TEMPERATURE_KEYS = ("HotChannelName", "ColdChannelName", "ThermistorBeta", "AsyncCaptureDeltaCelsiusX100")
 \"\"\"Present in app_config.json and the params post iff ReadTemps.\"\"\"

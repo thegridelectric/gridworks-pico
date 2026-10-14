@@ -169,8 +169,11 @@ class Link:
         return min(SELF_RESET_BUDGET_S * 2 ** (self.self_reset_count - 1), SELF_RESET_BUDGET_MAX_S)
 
     def rebuild(self):
-        """Tear the link down and bring it up again: wifi deactivates and
-        reassociates, ethernet re-inits the chip; both take DHCP again."""
+        """Tear the link down and bring it up again: both kinds deactivate
+        the chip before letting go of it, then wifi reassociates and
+        ethernet re-inits the chip; both take DHCP again. A Wiznet chip
+        re-inited while still active reports a frame in flight
+        (`wiznet5k_send_ethernet: fatal error -5`)."""
         self.rebuilt = True
         self.rebuilds += 1
         print(f"Rebuilding {self.kind} link after {self.failures} failed posts")
@@ -181,6 +184,11 @@ class Link:
                 self.nic = None
                 self.connect_wifi(CONNECT_TIMEOUT_S)
             else:
+                if self.nic is not None:
+                    try:
+                        self.nic.active(False)
+                    except Exception:
+                        pass
                 self.nic = None
                 self.connect_ethernet(CONNECT_TIMEOUT_S)
         except Exception as e:
