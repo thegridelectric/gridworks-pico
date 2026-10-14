@@ -28,8 +28,9 @@ ADC1_PIN = 27
 ADC2_PIN = 28
 
 # Other constants
-RECONNECT_COOLDOWN_S = 30
 PARAMS_RETRY_S = 30
+FIRMWARE_COMMIT = "unstamped"
+"""Stamped by provisioner_generator.py with the commit the build is generated from."""
 ADC_REF_UV = 3_300_000
 
 PICO_BOARD_VARIANTS = (
@@ -76,7 +77,10 @@ class TankModule3:
         except:
             app_config = {}
         self.load_app_config(app_config)
-        self.http = net.HttpClient(base_url=self.base_url)
+        self.reset_cause, self_reset_count = net.read_reset_cause()
+        self.link = net.Link(self.wifi_or_ethernet, self.wifi_name, self.wifi_password, self_reset_count)
+        self.http = net.HttpClient(self.base_url, self.link)
+        self.heartbeat = net.Heartbeat(self.http, self.actor_node_name, self.hw_uid, self.reset_cause)
 
         # Measuring and repoting voltages
         self.prev_mv0 = -1
@@ -91,11 +95,8 @@ class TankModule3:
         # Synchronous reporting on the minute
         self.capture_offset_seconds = 0
         self.sync_flag = False
+        self.sync_timer_first_period_done = False
         self.sync_report_timer = machine.Timer(-1)
-
-        # Reconnect
-        self.needs_reconnect = False
-        self.time_last_tried_to_reconnect = utime.time()
 
     def set_names(self):
         if self.actor_node_name is None:
@@ -109,18 +110,6 @@ class TankModule3:
     # ---------------------------------
     # Communication
     # ---------------------------------
-
-    def try_to_reconnect(self):
-        self.time_last_tried_to_reconnect = utime.time()
-        try:
-            if self.wifi_or_ethernet == 'wifi':
-                if not net.is_wifi_connected():
-                    net.connect_to_wifi(self.wifi_name, self.wifi_password)
-            elif self.wifi_or_ethernet == 'ethernet':
-                if not net.is_ethernet_connected():
-                    net.connect_to_ethernet()
-        except Exception as e:
-            print(f"Error when trying to reconnect ({e})")
 
     def load_comms_config(self):
         '''Load the communication configuration file (WiFi/Ethernet and API URL)'''
@@ -194,8 +183,10 @@ class TankModule3:
             "AsyncCaptureDeltaMicroVolts": self.async_capture_delta_micro_volts,
             "PicoBoardVariant": self.pico_board_variant,
             "MicropythonVersion": os.uname().release,
+            "FirmwareCommit": FIRMWARE_COMMIT,
+            "MacAddress": self.link.mac_address(),
             "TypeName": "tank.module.params",
-            "Version": "200"
+            "Version": "210"
         }
 
     def update_app_config(self, late=False):
@@ -205,8 +196,6 @@ class TankModule3:
             current,
             mode=1
         )
-        if status is None:
-            self.needs_reconnect = True
         if status != 200 or not updated_config:
             return False
 
@@ -233,18 +222,13 @@ class TankModule3:
 
         self.save_app_config(new_config)
         if late:
-            machine.reset()
+            net.self_reset(count_it=False)
         self.load_app_config(new_config)
 
         offset = updated_config.get("CaptureOffsetS")
         if isinstance(offset, (int, float)) and 0 <= offset < self.capture_period_s:
             self.capture_offset_seconds = offset
         return True
-
-    def link_is_up(self):
-        if self.wifi_or_ethernet == 'wifi':
-            return net.is_wifi_connected()
-        return net.is_ethernet_connected()
 
     # ---------------------------------
     # Code updates
@@ -262,8 +246,6 @@ class TankModule3:
             payload,
             mode=2  # raw bytes
         )
-        if status is None:
-            self.needs_reconnect = True
         if status != 200 or not content:
             return
 
@@ -273,7 +255,7 @@ class TankModule3:
 
         try:
             _atomic_write("main_update.py", content)
-            machine.reset()
+            net.self_reset(count_it=False)
         except Exception as e:
             print("Code update failed:", e)
 
@@ -323,58 +305,69 @@ class TankModule3:
             f"/{self.actor_node_name}/microvolts",
             payload
         )
-        if status is None:
-            self.needs_reconnect = True
         self.microvolts_posted_time = utime.time()
         
     def sync_report(self, timer):
         self.sync_flag = True
 
     def start_sync_report_timer(self):
-        '''Initialize the timer to call self.keep_alive periodically'''
+        '''The first period is the capture offset, so the sync reports
+        fall on the layout's phase without a sleep at boot; the main loop
+        sets the capture period as the timer's period at the first tick.'''
+        first_period_ms = round(self.capture_offset_seconds * 1000) or self.capture_period_s * 1000
         self.sync_report_timer.init(
-            period=self.capture_period_s * 1000, 
+            period=first_period_ms,
             mode=machine.Timer.PERIODIC,
             callback=self.sync_report
         )
 
     def main_loop(self):
         while True:
-            if self.needs_reconnect and utime.time() - self.time_last_tried_to_reconnect > RECONNECT_COOLDOWN_S:
-                self.needs_reconnect = False
-                self.try_to_reconnect()
-            if (not self.params_answered
-                    and self.link_is_up()
-                    and utime.time() - self.last_params_try > PARAMS_RETRY_S):
-                self.last_params_try = utime.time()
-                self.params_answered = self.update_app_config(late=True)
-            self.mv0 = self.adc_micros(self.adc0)
-            self.mv1 = self.adc_micros(self.adc1)
-            self.mv2 = self.adc_micros(self.adc2)
-            if abs(self.mv0 - self.prev_mv0) > self.async_capture_delta_micro_volts:
-                self.post_microvolts(idx=0)
-                self.prev_mv0 = self.mv0
-            if abs(self.mv1 - self.prev_mv1) > self.async_capture_delta_micro_volts:
-                self.post_microvolts(idx=1)
-                self.prev_mv1 = self.mv1
-            if abs(self.mv2 - self.prev_mv2) > self.async_capture_delta_micro_volts:
-                self.post_microvolts(idx=2)
-                self.prev_mv2 = self.mv2
-            if self.sync_flag:
-                self.sync_flag = False
-                self.post_microvolts()
+            self.loop_once()
             utime.sleep_ms(100)
 
-    def start(self):
+    def loop_once(self):
+        """One pass of the main loop: the heartbeat, the link's recovery
+        step, the params retry and the voltage posts, every network call
+        from here and never from a timer callback."""
+        self.heartbeat.send_if_due()
+        self.link.recover(self.heartbeat.uptime_s())
+        if self.sync_flag and not self.sync_timer_first_period_done:
+            self.sync_timer_first_period_done = True
+            self.sync_report_timer.init(
+                period=self.capture_period_s * 1000,
+                mode=machine.Timer.PERIODIC,
+                callback=self.sync_report
+            )
+        if (not self.params_answered
+                and self.link.is_up()
+                and utime.time() - self.last_params_try > PARAMS_RETRY_S):
+            self.last_params_try = utime.time()
+            self.params_answered = self.update_app_config(late=True)
+        self.mv0 = self.adc_micros(self.adc0)
+        self.mv1 = self.adc_micros(self.adc1)
+        self.mv2 = self.adc_micros(self.adc2)
+        if abs(self.mv0 - self.prev_mv0) > self.async_capture_delta_micro_volts:
+            self.post_microvolts(idx=0)
+            self.prev_mv0 = self.mv0
+        if abs(self.mv1 - self.prev_mv1) > self.async_capture_delta_micro_volts:
+            self.post_microvolts(idx=1)
+            self.prev_mv1 = self.mv1
+        if abs(self.mv2 - self.prev_mv2) > self.async_capture_delta_micro_volts:
+            self.post_microvolts(idx=2)
+            self.prev_mv2 = self.mv2
+        if self.sync_flag:
+            self.sync_flag = False
+            self.post_microvolts()
+
+    def boot(self):
+        """Join the LAN, say we are alive, then the two boot posts."""
         try:
-            if self.wifi_or_ethernet=='wifi':
-                net.connect_to_wifi(self.wifi_name, self.wifi_password)
-            elif self.wifi_or_ethernet=='ethernet':
-                net.connect_to_ethernet()
+            self.link.connect()
         except Exception as e:
             print(f"Initial connect failed ({e})")
-            self.needs_reconnect = True
-            self.time_last_tried_to_reconnect = 0
+        self.heartbeat.post()
+        self.heartbeat.start_timer()
         self.update_code()
         self.params_answered = self.update_app_config()
         self.last_params_try = utime.time()
@@ -383,8 +376,10 @@ class TankModule3:
         self.mv1 = self.adc_micros(self.adc1)
         self.mv2 = self.adc_micros(self.adc2)
         self.post_microvolts()
-        utime.sleep(self.capture_offset_seconds)
         self.start_sync_report_timer()
+
+    def start(self):
+        self.boot()
         self.main_loop()
 
 if __name__ == "__main__":

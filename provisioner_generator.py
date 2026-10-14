@@ -322,23 +322,82 @@ elif 'main_revert.py' in os.listdir():
     print("The Pico is set up. It is now ready to use.")"""
 
 # ----------------------------------------------------
-# Write provisioner.py
+# Build the three outputs
 # ----------------------------------------------------
+#
+# From net.py and the two mains this writes provisioner.py, which puts
+# net.py and main.py on a fresh pico, and the two *_no_net.py files, the
+# single-file form a code update installs (update_code() replaces main.py
+# alone, so net.py is folded in). Every output is stamped with the commit
+# it was generated from. Run from the repo root after committing the
+# sources: python provisioner_generator.py
 
-with open('tank_module/tank_module_3_main.py', 'r') as file:
-    tank_module_3_main = file.read()
-with open('net.py', 'r') as file:
-    net_py = file.read()
-with open('btu_meter/async_btu_main.py', 'r') as file:
-    async_btu_main = file.read()
+import re
+import subprocess
+
+FIRMWARE_SOURCES = ("net.py", "tank_module/tank_module_3_main.py", "btu_meter/async_btu_main.py")
+OUTPUTS = {
+    "tank_module/tank_module_3_main.py": "tank_module/tank_module_3_main_no_net.py",
+    "btu_meter/async_btu_main.py": "btu_meter/async_btu_main_no_net.py",
+}
+
+
+def firmware_commit():
+    """HEAD, with -dirty when a firmware source differs from it: the
+    firmware.commit format."""
+    head = subprocess.run(["git", "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
+    dirty = subprocess.run(["git", "status", "--porcelain", "--", *FIRMWARE_SOURCES], check=True, capture_output=True, text=True).stdout.strip()
+    return head + ("-dirty" if dirty else "")
+
+
+def stamp(source, commit):
+    stamped, n = re.subn(r'^FIRMWARE_COMMIT = "unstamped"$', f'FIRMWARE_COMMIT = "{commit}"', source, flags=re.M)
+    if n != 1:
+        raise ValueError("source has no FIRMWARE_COMMIT = \"unstamped\" line to stamp")
+    return stamped
+
+
+def inline_net(main_source, net_source):
+    """The single-file form: net.py in place of the main's `import net`,
+    and the main's `net.` references made local."""
+    if main_source.count("\nimport net\n") != 1:
+        raise ValueError("main has no single `import net` line")
+    body = re.sub(r"\bnet\.", "", main_source)
+    return body.replace(
+        "\nimport net\n",
+        "\n# ---------------------------------\n# Inline net.py code\n# ---------------------------------\n\n" + net_source + "\n# ---------------------------------\n# End of net.py\n# ---------------------------------\n",
+    )
+
+
+def embed(source):
+    """Source as it sits inside one of the provisioner's triple-quoted
+    strings: its own triple quotes and backslashes escaped so the
+    provisioner writes it back out byte for byte."""
+    return source.replace("\\", "\\\\").replace('"""', '\\"\\"\\"')
+
+
+def build(commit, sources):
+    """The three outputs as {path: text}."""
+    net_py = sources["net.py"]
+    tank_module_3_main = stamp(sources["tank_module/tank_module_3_main.py"], commit)
+    async_btu_main = stamp(sources["btu_meter/async_btu_main.py"], commit)
+    outputs = {
+        "provisioner.py": step1 + step2 + embed(net_py) + step3 + embed(tank_module_3_main) + step4 + embed(async_btu_main) + step5,
+    }
+    for main_path, out_path in OUTPUTS.items():
+        outputs[out_path] = inline_net(stamp(sources[main_path], commit), net_py)
+    return outputs
+
+
+def generate():
+    commit = firmware_commit()
+    sources = {path: open(path).read() for path in FIRMWARE_SOURCES}
+    outputs = build(commit, sources)
+    for path, text in outputs.items():
+        with open(path, "w") as file:
+            file.write(text)
+    print(f"wrote {', '.join(outputs)} at {commit}")
+
 
 if __name__ == "__main__":
-    with open('provisioner.py', 'w') as file:
-        file.write(step1)
-        file.write(step2)
-        file.write(net_py)
-        file.write(step3)
-        file.write(tank_module_3_main)
-        file.write(step4)
-        file.write(async_btu_main)
-        file.write(step5)
+    generate()

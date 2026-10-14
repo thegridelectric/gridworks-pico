@@ -34,8 +34,11 @@ ADC2_PIN = 28 # Current Transformer
 # Other constants
 SAMPLES = 1000
 NUM_SAMPLE_AVERAGES = 1
-RECONNECT_COOLDOWN_S = 30
 PARAMS_RETRY_S = 30
+FIRMWARE_COMMIT = "unstamped"
+"""Stamped by provisioner_generator.py with the commit the build is generated from."""
+TEMPERATURE_KEYS = ("HotChannelName", "ColdChannelName", "ThermistorBeta", "AsyncCaptureDeltaCelsiusX100")
+"""Present in app_config.json and the params post iff ReadTemps."""
 ADC_REF_V = 3.3
 R_FIXED_KOHMS = 5.6
 THERMISTOR_R0_KOHMS = 10
@@ -94,7 +97,10 @@ class AsyncBtuMeter:
         except:
             app_config = {}
         self.load_app_config(app_config)
-        self.http = net.HttpClient(base_url=self.base_url)
+        self.reset_cause, self_reset_count = net.read_reset_cause()
+        self.link = net.Link(self.wifi_or_ethernet, self.wifi_name, self.wifi_password, self_reset_count)
+        self.http = net.HttpClient(self.base_url, self.link)
+        self.heartbeat = net.Heartbeat(self.http, self.actor_node_name, self.hw_uid, self.reset_cause)
 
         # Flow measurement state
         self._tick_count = 0 # Only modified by pulse_callback (ISR)
@@ -138,25 +144,9 @@ class AsyncBtuMeter:
         self.last_pulse_us = None
         self.toss_measurement = False
 
-        # Reconnect
-        self.needs_reconnect = False
-        self.time_last_tried_to_reconnect = utime.time()
-
     # ---------------------------------
     # Communication
     # ---------------------------------
-
-    def try_to_reconnect(self):
-        self.time_last_tried_to_reconnect = utime.time()
-        try:
-            if self.wifi_or_ethernet == 'wifi':
-                if not net.is_wifi_connected():
-                    net.connect_to_wifi(self.wifi_name, self.wifi_password)
-            elif self.wifi_or_ethernet == 'ethernet':
-                if not net.is_ethernet_connected():
-                    net.connect_to_ethernet()
-        except Exception as e:
-            print(f"Error when trying to reconnect ({e})")
 
     def load_comms_config(self):
         '''Load the communication configuration file (WiFi/Ethernet and API URL)'''
@@ -211,8 +201,11 @@ class AsyncBtuMeter:
         self.actor_node_name = app_config.get("ActorNodeName", DEFAULT_ACTOR_NAME)
         prefix = self.actor_node_name.replace("-btu", "")
         self.flow_channel_name = app_config.get("FlowChannelName", f"{prefix}-flow")
-        self.hot_channel_name = app_config.get("HotChannelName", f"{prefix}-hot-temp")
-        self.cold_channel_name = app_config.get("ColdChannelName", f"{prefix}-cold-temp")
+        # A pico is flow-only until a params answer says ReadTemps; the
+        # temperature names exist only then.
+        self.read_temps = app_config.get("ReadTemps", False)
+        self.hot_channel_name = app_config.get("HotChannelName") if self.read_temps else None
+        self.cold_channel_name = app_config.get("ColdChannelName") if self.read_temps else None
         self.ct_channel_name = app_config.get("CtChannelName", None)
         self.send_hz = app_config.get("SendHz", False)
         self.read_ct_voltage = self.ct_channel_name is not None
@@ -230,26 +223,32 @@ class AsyncBtuMeter:
             print(f"Error saving app config: {e}")
 
     def current_async_btu_params(self):
-        return {
+        params = {
             "HwUid": self.hw_uid,
             "ActorNodeName": self.actor_node_name,
             "FlowChannelName": self.flow_channel_name,
             "SendHz": self.send_hz,
             "ReadCtVoltage": self.read_ct_voltage,
-            "HotChannelName": self.hot_channel_name,
-            "ColdChannelName": self.cold_channel_name,
-            "CtChannelName": self.ct_channel_name,
-            "ThermistorBeta": self.thermistor_beta,
+            "ReadTemps": self.read_temps,
             "CapturePeriodS": self.capture_period_s,
             "GallonsPerPulse": self.gallons_per_pulse,
             "AsyncCaptureDeltaGpmX100": self.async_capture_delta_gpm_x_100,
-            "AsyncCaptureDeltaCelsiusX100": self.async_capture_delta_celsius_x_100,
             "AsyncCaptureDeltaCtVoltsX100": self.async_capture_delta_ct_volts_x_100,
             "PicoBoardVariant": self.pico_board_variant,
             "MicropythonVersion": os.uname().release,
+            "FirmwareCommit": FIRMWARE_COMMIT,
+            "MacAddress": self.link.mac_address(),
             "TypeName": "async.btu.params",
-            "Version": "100"
+            "Version": "110"
         }
+        if self.read_ct_voltage:
+            params["CtChannelName"] = self.ct_channel_name
+        if self.read_temps:
+            params["HotChannelName"] = self.hot_channel_name
+            params["ColdChannelName"] = self.cold_channel_name
+            params["ThermistorBeta"] = self.thermistor_beta
+            params["AsyncCaptureDeltaCelsiusX100"] = self.async_capture_delta_celsius_x_100
+        return params
 
     def update_app_config(self, late=False):
         current = self.current_async_btu_params()
@@ -258,8 +257,6 @@ class AsyncBtuMeter:
             current,
             mode=1
         )
-        if status is None:
-            self.needs_reconnect = True
         if status != 200 or not updated_config:
             return False
 
@@ -267,6 +264,7 @@ class AsyncBtuMeter:
             "ActorNodeName",
             "FlowChannelName",
             "SendHz",
+            "ReadTemps",
             "HotChannelName",
             "ColdChannelName",
             "CtChannelName",
@@ -279,7 +277,7 @@ class AsyncBtuMeter:
         )
 
         changed = any(
-            k in updated_config and updated_config[k] != current[k]
+            k in updated_config and updated_config[k] != current.get(k)
             for k in PARAM_KEYS
         )
 
@@ -287,24 +285,22 @@ class AsyncBtuMeter:
             return True
 
         new_config = {
-            k: updated_config.get(k, current[k])
+            k: updated_config.get(k, current.get(k))
             for k in PARAM_KEYS
         }
+        if not new_config["ReadTemps"]:
+            for k in TEMPERATURE_KEYS:
+                new_config.pop(k, None)
 
         self.save_app_config(new_config)
         if late:
-            machine.reset()
+            net.self_reset(count_it=False)
         self.load_app_config(new_config)
 
         offset = updated_config.get("CaptureOffsetS")
         if isinstance(offset, (int, float)) and 0 <= offset < self.capture_period_s:
             self.capture_offset_seconds = offset
         return True
-
-    def link_is_up(self):
-        if self.wifi_or_ethernet == 'wifi':
-            return net.is_wifi_connected()
-        return net.is_ethernet_connected()
 
     # ---------------------------------
     # Code updates
@@ -322,8 +318,6 @@ class AsyncBtuMeter:
             payload,
             mode=2  # raw bytes
         )
-        if status is None:
-            self.needs_reconnect = True
         if status != 200 or not content:
             return
 
@@ -333,7 +327,7 @@ class AsyncBtuMeter:
 
         try:
             _atomic_write("main_update.py", content)
-            machine.reset()
+            net.self_reset(count_it=False)
         except Exception as e:
             print("Code update failed:", e)
 
@@ -549,8 +543,9 @@ class AsyncBtuMeter:
         # blocks for 3.5 ms, 3.5 ms, then 20 ms
 
         # print(f"Measuring temps and CT at tick {self._tick_count}")
-        self.hot = self.measure_temp(self.adc_hot) # ~3.5 ms
-        self.cold = self.measure_temp(self.adc_cold) # ~ 3.5 ms
+        if self.read_temps:
+            self.hot = self.measure_temp(self.adc_hot) # ~3.5 ms
+            self.cold = self.measure_temp(self.adc_cold) # ~ 3.5 ms
 
         if self.read_ct_voltage:
             self.pump_ct_voltage = self.measure_ct_voltage() # ~ 20 ms
@@ -687,8 +682,6 @@ class AsyncBtuMeter:
             f"/{self.actor_node_name}/multichannel-snapshot",
             payload
         )
-        if status is None:
-            self.needs_reconnect = True
         if status != 200:
             return False
 
@@ -728,40 +721,43 @@ class AsyncBtuMeter:
         except Exception as e:
             self.last_sync_report_s = utime.time()
         while True:
-            if self.needs_reconnect and utime.time() - self.time_last_tried_to_reconnect > RECONNECT_COOLDOWN_S:
-                self.needs_reconnect = False
-                self.try_to_reconnect()
-            if self.pending_async_check:
-                # Give pulse callback the chance to cleanly catch its first
-                # timestamp. Slowest ~ 15 Hz / 67 ms
-                utime.sleep_ms(100)
-                gpm_str = "None" if self.gpm is None else f"{self.gpm:.2f}"
-                # print(f"{gpm_str} gpm [{self.completed_tick_count} ticks in {self.completed_elapsed_ms} ms]")
-                self.report()
-                self.pending_async_check = False
-            if (not self.params_answered
-                    and self.link_is_up()
-                    and utime.time() - self.last_params_try > PARAMS_RETRY_S):
-                self.last_params_try = utime.time()
-                self.params_answered = self.update_app_config(late=True)
-            utime.sleep_ms(1) 
+            self.loop_once()
+            utime.sleep_ms(1)
 
-    def start(self):
+    def loop_once(self):
+        """One pass of the main loop: the heartbeat, the link's recovery
+        step, the data posts and the params retry, every network call
+        from here and never from a timer callback."""
+        self.heartbeat.send_if_due()
+        self.link.recover(self.heartbeat.uptime_s())
+        if self.pending_async_check:
+            # Give pulse callback the chance to cleanly catch its first
+            # timestamp. Slowest ~ 15 Hz / 67 ms
+            utime.sleep_ms(100)
+            self.report()
+            self.pending_async_check = False
+        if (not self.params_answered
+                and self.link.is_up()
+                and utime.time() - self.last_params_try > PARAMS_RETRY_S):
+            self.last_params_try = utime.time()
+            self.params_answered = self.update_app_config(late=True)
+
+    def boot(self):
+        """Join the LAN, say we are alive, then the two boot posts."""
         try:
-            if self.wifi_or_ethernet == 'wifi':
-                net.connect_to_wifi(self.wifi_name, self.wifi_password)
-            elif self.wifi_or_ethernet == 'ethernet':
-                net.connect_to_ethernet()
+            self.link.connect()
         except Exception as e:
             print(f"Initial connect failed ({e})")
-            self.needs_reconnect = True
-            self.time_last_tried_to_reconnect = 0
-        
+        self.heartbeat.post()
+        self.heartbeat.start_timer()
         self.update_code()
         self.params_answered = self.update_app_config()
         self.last_params_try = utime.time()
         self.start_timers()
-        self.report() 
+        self.report()
+
+    def start(self):
+        self.boot()
         self.main_loop()
 
 
