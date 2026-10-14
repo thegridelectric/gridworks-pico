@@ -22,16 +22,16 @@ types:
       '210': definitions/types/tank.module.params/210.yaml
       '200': definitions/types/tank.module.params/200.yaml
 enums:
-  gw1.unit:
-    enum_type: versioned
-    latest_version: '002'
-    versions:
-      '002': definitions/enums/gw1.unit/002.yaml
   pico.board.variant:
     enum_type: versioned
     latest_version: '000'
     versions:
       '000': definitions/enums/pico.board.variant/000.yaml
+  spaceheat.telemetry.name:
+    enum_type: versioned
+    latest_version: '007'
+    versions:
+      '007': definitions/enums/spaceheat.telemetry.name/007.yaml
 formats:
   firmware.commit: definitions/formats/firmware.commit.yaml
   positive.float: definitions/formats/positive.float.yaml
