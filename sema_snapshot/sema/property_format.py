@@ -1,11 +1,13 @@
 import re
 from typing import Annotated
 
-from pydantic import BeforeValidator, Field, StrictFloat
+from pydantic import BeforeValidator, Field, StrictFloat, StrictInt
 
 
 # --- patterns ---
 FIRMWARE_COMMIT_PATTERN = re.compile(r"^([0-9a-f]{40}(-dirty)?|unstamped)$")
+
+MAC_ADDRESS_PATTERN = re.compile(r"^([0-9a-f]{2}:){5}[0-9a-f]{2}$")
 
 SPACEHEAT_NAME_PATTERN = re.compile(r"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$")
 
@@ -21,6 +23,26 @@ def is_firmware_commit(v: str) -> str:
             "git hash, optionally suffixed -dirty, or the literal unstamped)."
         )
 
+    return v
+
+
+def is_mac_address(v: str) -> str:
+    if not isinstance(v, str):
+        raise ValueError(f"<{v}>: mac.address must be a string.")
+
+    if not MAC_ADDRESS_PATTERN.fullmatch(v):
+        raise ValueError(
+            f"<{v}>: Fails mac.address format (six lowercase hex octet pairs, colon-separated)."
+        )
+
+    return v
+
+
+def is_non_negative_int(v: int) -> int:
+    if not isinstance(v, int):
+        raise TypeError("Not an int!")
+    if v < 0:
+        raise ValueError(f"{v} must be non-negative")
     return v
 
 
@@ -49,6 +71,16 @@ def is_spaceheat_name(v: str) -> str:
 FirmwareCommit = Annotated[
     str,
     BeforeValidator(is_firmware_commit),
+]
+
+MacAddress = Annotated[
+    str,
+    BeforeValidator(is_mac_address),
+]
+
+NonNegativeInt = Annotated[
+    StrictInt,
+    Field(ge=0),
 ]
 
 PositiveFloat = Annotated[

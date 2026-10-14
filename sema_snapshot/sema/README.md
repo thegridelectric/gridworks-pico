@@ -7,7 +7,13 @@ brokers only. It MUST NOT be used against hybrid or production brokers.
 
 Staging words in this snapshot:
 
+- enum pico.reset.cause:000
 - type async.btu.params:110
+- type microvolts:100
+- type multichannel.snapshot:000
+- type new.code:100
+- type new.pico:100
+- type pico.heartbeat:000
 - type tank.module.params:210
 
 When these words promote to published, rebuild without `--allow-staged` to

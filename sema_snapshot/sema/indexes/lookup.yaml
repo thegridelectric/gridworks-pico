@@ -15,6 +15,31 @@ types:
     versions:
       '110': definitions/types/async.btu.params/110.yaml
       '100': definitions/types/async.btu.params/100.yaml
+  microvolts:
+    latest_version: '100'
+    versioning_strategy: literal
+    versions:
+      '100': definitions/types/microvolts/100.yaml
+  multichannel.snapshot:
+    latest_version: '000'
+    versioning_strategy: literal
+    versions:
+      '000': definitions/types/multichannel.snapshot/000.yaml
+  new.code:
+    latest_version: '100'
+    versioning_strategy: literal
+    versions:
+      '100': definitions/types/new.code/100.yaml
+  new.pico:
+    latest_version: '100'
+    versioning_strategy: literal
+    versions:
+      '100': definitions/types/new.pico/100.yaml
+  pico.heartbeat:
+    latest_version: '000'
+    versioning_strategy: literal
+    versions:
+      '000': definitions/types/pico.heartbeat/000.yaml
   tank.module.params:
     latest_version: '210'
     versioning_strategy: literal
@@ -27,6 +52,11 @@ enums:
     latest_version: '000'
     versions:
       '000': definitions/enums/pico.board.variant/000.yaml
+  pico.reset.cause:
+    enum_type: versioned
+    latest_version: '000'
+    versions:
+      '000': definitions/enums/pico.reset.cause/000.yaml
   spaceheat.telemetry.name:
     enum_type: versioned
     latest_version: '007'
@@ -34,6 +64,8 @@ enums:
       '007': definitions/enums/spaceheat.telemetry.name/007.yaml
 formats:
   firmware.commit: definitions/formats/firmware.commit.yaml
+  mac.address: definitions/formats/mac.address.yaml
+  non.negative.int: definitions/formats/non.negative.int.yaml
   positive.float: definitions/formats/positive.float.yaml
   positive.int: definitions/formats/positive.int.yaml
   spaceheat.name: definitions/formats/spaceheat.name.yaml
