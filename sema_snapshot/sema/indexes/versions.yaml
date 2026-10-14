@@ -1,0 +1,43 @@
+# GENERATED FILE - DO NOT EDIT
+# Generated from definitions/registry.yaml
+
+
+types:
+  async.btu.params:
+    latest_version: "110"
+    versioning_strategy: "literal"
+    versions:
+      "110":
+        summary: "- FirmwareCommit: add"
+      "100":
+        summary: >
+          - PicoBoardVariant: add
+          - MicropythonVersion: add
+
+  tank.module.params:
+    latest_version: "210"
+    versioning_strategy: "literal"
+    versions:
+      "210":
+        summary: "- FirmwareCommit: add"
+      "200":
+        summary: >
+          - PicoBoardVariant: add
+          - MicropythonVersion: add
+
+enums:
+  gw1.unit:
+    enum_type: "versioned"
+    note: "This enum is versioned; new versions are additive only."
+    versions:
+      "002":
+        added_values:
+          - "DollarsX1000"
+          - "MilesPerHourX1000"
+          - "KilowattHoursX1000"
+
+  pico.board.variant:
+    enum_type: "versioned"
+    note: "This enum is versioned; new versions are additive only."
+    versions:
+      "000": {}
