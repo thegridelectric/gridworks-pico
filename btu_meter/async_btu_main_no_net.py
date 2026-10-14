@@ -383,7 +383,7 @@ ADC2_PIN = 28 # Current Transformer
 SAMPLES = 1000
 NUM_SAMPLE_AVERAGES = 1
 PARAMS_RETRY_S = 30
-FIRMWARE_COMMIT = "4771c6e7cb0b3eb6c4c61f7e2da17b84b956ee4a-dirty"
+FIRMWARE_COMMIT = "4ff3111ea5fe63104c437057e0040ec09df45ea7"
 """Stamped by provisioner_generator.py with the commit the build is generated from."""
 TEMPERATURE_KEYS = ("HotChannelName", "ColdChannelName", "ThermistorBeta", "AsyncCaptureDeltaCelsiusX100")
 """Present in app_config.json and the params post iff ReadTemps."""
