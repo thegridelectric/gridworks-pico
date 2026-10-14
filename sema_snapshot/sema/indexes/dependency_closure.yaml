@@ -1,0 +1,43 @@
+# GENERATED FILE - DO NOT EDIT
+# Generated from definitions/registry.yaml
+
+types:
+  async.btu.params:
+    '100':
+      enums:
+      - pico.board.variant:000
+      formats:
+      - positive.float
+      - positive.int
+      - spaceheat.name
+      types: []
+      versionless_types: []
+    '110':
+      enums:
+      - pico.board.variant:000
+      formats:
+      - firmware.commit
+      - positive.float
+      - positive.int
+      - spaceheat.name
+      types: []
+      versionless_types: []
+  tank.module.params:
+    '200':
+      enums:
+      - pico.board.variant:000
+      formats:
+      - positive.int
+      - spaceheat.name
+      types: []
+      versionless_types: []
+    '210':
+      enums:
+      - pico.board.variant:000
+      formats:
+      - firmware.commit
+      - positive.int
+      - spaceheat.name
+      types: []
+      versionless_types: []
+versionless_types: {}
