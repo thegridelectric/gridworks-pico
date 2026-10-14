@@ -208,3 +208,105 @@ def test_tank_module_sync_timer_starts_on_the_offset(firmware, live_api):
     tank.loop_once()
     assert tank.sync_report_timer.period == 300_000
     assert live_api.api.posts("microvolts")[-1].refused is None
+
+
+def test_a_failed_data_post_waits_for_the_next_heartbeat(firmware, live_api):
+    meter = firmware["async_btu_main"].AsyncBtuMeter()
+    meter.boot()
+    live_api.api.behavior = Behavior(Mode=ApiMode.NotFound)
+    meter.gpm = 1.0
+    meter.pending_async_check = True
+    meter.loop_once()
+    snapshots = len(live_api.api.posts("multichannel.snapshot"))
+    for _ in range(5):
+        meter.pending_async_check = True
+        meter.loop_once()
+    assert len(live_api.api.posts("multichannel.snapshot")) == snapshots, (
+        "no retry before a heartbeat"
+    )
+    assert meter.link.failures == 1
+    live_api.api.behavior = Behavior()
+    tick_heartbeat(firmware, meter)
+    meter.pending_async_check = True
+    meter.loop_once()
+    assert len(live_api.api.posts("multichannel.snapshot")) == snapshots + 1
+    assert meter.last_sent_gpm == 1.0
+
+
+def test_tank_module_holds_data_posts_after_a_failure(firmware, live_api):
+    tank = firmware["tank_module_3_main"].TankModule3()
+    tank.boot()
+    live_api.api.behavior = Behavior(Mode=ApiMode.NotFound)
+    tank.sync_flag = True
+    tank.loop_once()
+    posted = len(live_api.api.posts("microvolts"))
+    tank.sync_flag = True
+    tank.loop_once()
+    assert len(live_api.api.posts("microvolts")) == posted
+    live_api.api.behavior = Behavior()
+    tick_heartbeat(firmware, tank)
+    tank.loop_once()
+    assert len(live_api.api.posts("microvolts")) == posted + 1
+
+
+def test_every_wifi_connect_starts_from_inactive(firmware):
+    meter = firmware["async_btu_main"].AsyncBtuMeter()
+    meter.link.connect()
+    assert meter.link.nic.is_active and meter.link.is_up()
+    assert meter.link.nic.deactivations == 0, (
+        "a fresh chip was never active, nothing to deactivate"
+    )
+    meter.link.nic.connected = False
+    meter.link.connect()
+    assert meter.link.nic.deactivations == 1, (
+        "a reconnect on a live chip cycles active(False) first"
+    )
+
+
+def test_a_timed_out_association_is_tried_again_from_inactive(firmware):
+    network = sys.modules["network"]
+    network.fail_next_associations(1)
+    meter = firmware["async_btu_main"].AsyncBtuMeter()
+    meter.link.connect()
+    assert meter.link.is_up()
+    assert meter.link.nic.deactivations == 1, (
+        "the second attempt starts from active(False)"
+    )
+
+
+def test_connect_gives_up_after_the_attempts(firmware):
+    network = sys.modules["network"]
+    net = firmware["net"]
+    network.fail_next_associations(net.CONNECT_ATTEMPTS)
+    meter = firmware["async_btu_main"].AsyncBtuMeter()
+    before = sys.modules["utime"].time()
+    with pytest.raises(RuntimeError):
+        meter.link.connect()
+    assert not meter.link.is_up()
+    elapsed = sys.modules["utime"].time() - before
+    assert elapsed >= net.CONNECT_ATTEMPTS * net.CONNECT_TIMEOUT_S, (
+        "every attempt waits out its own timeout"
+    )
+    network.fail_next_associations(0)
+
+
+def test_params_retry_right_after_a_rebuild(firmware, live_api):
+    network = sys.modules["network"]
+    network.set_associates(False)
+    try:
+        meter = firmware["async_btu_main"].AsyncBtuMeter()
+        meter.boot()
+        assert not meter.params_answered
+        assert meter.link.failures == 3, (
+            "heartbeat, code-update and params all failed with no link"
+        )
+        network.set_associates(True)
+        meter.loop_once()
+        assert meter.link.rebuilds == 1 and meter.link.is_up()
+        meter.loop_once()
+        assert meter.params_answered, (
+            "the params post went as soon as the link was back"
+        )
+        assert live_api.api.posts("async.btu.params")[-1].refused is None
+    finally:
+        network.set_associates(True)

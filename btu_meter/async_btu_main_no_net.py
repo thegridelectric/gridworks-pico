@@ -19,6 +19,11 @@ import urequests
 import utime
 
 CONNECT_TIMEOUT_S = 10
+"""The bound on one association attempt."""
+CONNECT_ATTEMPTS = 3
+"""Associations tried per connect, each from active(False): on the Pico W
+the first association after a boot times out on most boots and the next
+one completes within seconds."""
 POST_TIMEOUT_S = 5
 """The bound on one post, Pico W only: at most half the heartbeat period,
 so a stalled post never overlaps the next heartbeat. The Wiznet driver
@@ -88,6 +93,9 @@ class Link:
         self.self_reset_count = self_reset_count
         self.failures = 0
         self.rebuilt = False
+        self.rebuilds = 0
+        """Rebuilds since boot; a reader that saw a different count knows
+        the link came back and may retry at once."""
         self.nic = None
 
     def connect(self, timeout_s=CONNECT_TIMEOUT_S):
@@ -97,16 +105,25 @@ class Link:
             self.connect_ethernet(timeout_s)
 
     def connect_wifi(self, timeout_s):
+        """Up to CONNECT_ATTEMPTS associations, each from active(False):
+        the first association after a boot times out on most boots and
+        one that starts over from inactive completes."""
         if self.nic is None:
             self.nic = network.WLAN(network.STA_IF)
-        self.nic.active(True)
-        if not self.nic.isconnected():
+        attempt = 0
+        while not self.nic.isconnected():
+            attempt += 1
+            self.nic.active(False)
+            self.nic.active(True)
             print("Connecting to wifi...")
             self.nic.connect(self.wifi_name, self.wifi_password)
             start = utime.time()
             while not self.nic.isconnected():
                 if utime.time() - start > timeout_s:
-                    raise RuntimeError("Failed to connect to WiFi (timeout)")
+                    if attempt >= CONNECT_ATTEMPTS:
+                        raise RuntimeError(f"Failed to connect to WiFi ({attempt} timeouts)")
+                    print(f"Wifi association timed out (attempt {attempt})")
+                    break
                 utime.sleep_ms(500)
         print(f"Connected to wifi {self.wifi_name}")
 
@@ -167,6 +184,7 @@ class Link:
         """Tear the link down and bring it up again: wifi deactivates and
         reassociates, ethernet re-inits the chip; both take DHCP again."""
         self.rebuilt = True
+        self.rebuilds += 1
         print(f"Rebuilding {self.kind} link after {self.failures} failed posts")
         try:
             if self.kind == "wifi":
@@ -320,8 +338,11 @@ class Heartbeat:
         )
 
     def send_if_due(self):
-        if self.due:
-            self.post()
+        """True when a heartbeat went out on this pass."""
+        if not self.due:
+            return False
+        self.post()
+        return True
 
 # ---------------------------------
 # End of net.py
@@ -354,7 +375,7 @@ ADC2_PIN = 28 # Current Transformer
 SAMPLES = 1000
 NUM_SAMPLE_AVERAGES = 1
 PARAMS_RETRY_S = 30
-FIRMWARE_COMMIT = "4d8f66bd2ac765d315b96e72184c0aaf6e82d5a3"
+FIRMWARE_COMMIT = "00a19cf2086b13de486d1f6915dc209f2504e381-dirty"
 """Stamped by provisioner_generator.py with the commit the build is generated from."""
 TEMPERATURE_KEYS = ("HotChannelName", "ColdChannelName", "ThermistorBeta", "AsyncCaptureDeltaCelsiusX100")
 """Present in app_config.json and the params post iff ReadTemps."""
@@ -438,6 +459,9 @@ class AsyncBtuMeter:
 
         # Initialize last_sent values to force first send
         self.last_sent_gpm = -999
+        self.data_hold = False
+        """A data post failed; no data post goes before the next
+        heartbeat, so the failure count runs on the heartbeat's clock."""
         self.last_sent_hot = -999
         self.last_sent_cold = -999
         self.last_sent_pump_ct_voltage = -999
@@ -913,6 +937,8 @@ class AsyncBtuMeter:
     # ---------------------------------
 
     def report(self):
+        if self.data_hold:
+            return
         now_s = utime.time()
         time_since_sync = now_s  - self.last_sync_report_s
         send_sync = time_since_sync >= self.capture_period_s
@@ -1002,6 +1028,7 @@ class AsyncBtuMeter:
             payload
         )
         if status != 200:
+            self.data_hold = True
             return False
 
         if self.flow_channel_name in about_nodes:
@@ -1047,7 +1074,8 @@ class AsyncBtuMeter:
         """One pass of the main loop: the heartbeat, the link's recovery
         step, the data posts and the params retry, every network call
         from here and never from a timer callback."""
-        self.heartbeat.send_if_due()
+        if self.heartbeat.send_if_due():
+            self.data_hold = False
         self.link.recover(self.heartbeat.uptime_s())
         if self.pending_async_check:
             # Give pulse callback the chance to cleanly catch its first
@@ -1057,8 +1085,10 @@ class AsyncBtuMeter:
             self.pending_async_check = False
         if (not self.params_answered
                 and self.link.is_up()
-                and utime.time() - self.last_params_try > PARAMS_RETRY_S):
+                and (utime.time() - self.last_params_try > PARAMS_RETRY_S
+                     or self.link.rebuilds != self.rebuilds_at_params_try)):
             self.last_params_try = utime.time()
+            self.rebuilds_at_params_try = self.link.rebuilds
             self.params_answered = self.update_app_config(late=True)
 
     def boot(self):
@@ -1072,6 +1102,7 @@ class AsyncBtuMeter:
         self.update_code()
         self.params_answered = self.update_app_config()
         self.last_params_try = utime.time()
+        self.rebuilds_at_params_try = self.link.rebuilds
         self.start_timers()
         self.report()
 
