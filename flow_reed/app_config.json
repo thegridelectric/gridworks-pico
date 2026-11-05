@@ -1,0 +1,7 @@
+{
+    "ActorNodeName": "dist-flow",
+    "FlowNodeName": "dist-flow",
+    "PublishTicklistLength": 10,
+    "PublishAnyTicklistAfterS": 180,
+    "DeadbandMilliseconds": 10
+}

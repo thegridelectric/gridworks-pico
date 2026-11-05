@@ -44,3 +44,13 @@ In Thonny, click on `Tools/Manage Packages`. Search and load the urequests packa
   - Open `main.py` and run it
 - In both cases, the Pico should show up in the `api` tmux session and communicate its parameters
 
+
+## Reed flow meter on a Gw101
+
+`flow_reed/flow_reed_main.py` runs a two-wire reed flow meter on a Gw101
+board. The Gw101 flow terminal block J5 is 3.3 V, GND and signal (GP22);
+the reed contact goes across GND and signal and the 3.3 V terminal stays
+empty, since the firmware's internal pull-up lets the contact pull the
+pin low. Load it by hand in Thonny (`main.py`, `app_config.json`,
+`comms_config.json`); it is not in `provisioner.py`. It serves the reed
+meters already installed in the field.
