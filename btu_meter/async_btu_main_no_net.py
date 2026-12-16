@@ -5,6 +5,11 @@ import utime
 import ujson
 import ubinascii
 import math
+from array import array
+import micropython
+import rp2
+import uctypes
+from sys import print_exception
 
 # ---------------------------------
 # Inline net.py code
@@ -86,10 +91,15 @@ class Link:
     more after the rebuild ask for a self-reset, held until the uptime
     budget the self-reset count sets has passed."""
 
-    def __init__(self, kind, wifi_name=None, wifi_password=None, self_reset_count=0):
+    def __init__(self, kind, wifi_name=None, wifi_password=None, self_reset_count=0, country=None):
         self.kind = kind
         self.wifi_name = wifi_name
         self.wifi_password = wifi_password
+        self.country = country
+        """The site's two-letter country code, which sets the WiFi channels
+        the radio may use: channels 12 and 13 exist in GB and the EU, not
+        in the US or MicroPython's worldwide default. None keeps that
+        default."""
         self.self_reset_count = self_reset_count
         self.failures = 0
         self.rebuilt = False
@@ -108,6 +118,8 @@ class Link:
         """Up to CONNECT_ATTEMPTS associations, each from active(False):
         the first association after a boot times out on most boots and
         one that starts over from inactive completes."""
+        if self.country:
+            network.country(self.country)
         if self.nic is None:
             self.nic = network.WLAN(network.STA_IF)
         attempt = 0
@@ -115,6 +127,9 @@ class Link:
             attempt += 1
             self.nic.active(False)
             self.nic.active(True)
+            # Mains-powered: the radio's default power saving only costs
+            # latency and dropped frames on a marginal link.
+            self.nic.config(pm=network.WLAN.PM_NONE)
             print("Connecting to wifi...")
             self.nic.connect(self.wifi_name, self.wifi_password)
             start = utime.time()
@@ -153,6 +168,13 @@ class Link:
         if self.nic is None:
             self.nic = network.WLAN(network.STA_IF) if self.kind == "wifi" else network.WIZNET5K()
         return mac_address(self.nic)
+
+    def rssi_dbm(self):
+        """The WiFi link's signal strength in dBm; None on a wired link or
+        with no link up."""
+        if self.kind != "wifi" or not self.is_up():
+            return None
+        return self.nic.status("rssi")
 
     def post_timeout_s(self):
         return POST_TIMEOUT_S if self.kind == "wifi" else None
@@ -334,16 +356,17 @@ class Heartbeat:
 
     def post(self):
         self.due = False
-        return self.http.post_fire_and_forget(
-            f"/{self.actor_node_name}/pico-heartbeat",
-            {
-                "HwUid": self.hw_uid,
-                "UptimeS": self.uptime_s(),
-                "ResetCause": self.reset_cause,
-                "TypeName": "pico.heartbeat",
-                "Version": "000",
-            },
-        )
+        payload = {
+            "HwUid": self.hw_uid,
+            "UptimeS": self.uptime_s(),
+            "ResetCause": self.reset_cause,
+            "TypeName": "pico.heartbeat",
+            "Version": "001",
+        }
+        rssi = self.http.link.rssi_dbm()
+        if rssi is not None:
+            payload["RssiDbm"] = rssi
+        return self.http.post_fire_and_forget(f"/{self.actor_node_name}/pico-heartbeat", payload)
 
     def send_if_due(self):
         """True when a heartbeat went out on this pass."""
@@ -370,7 +393,6 @@ DEFAULT_CAPTURE_PERIOD_S = 60
 DEFAULT_GALLONS_PER_PULSE = 0.0009
 DEFAULT_ASYNC_CAPTURE_DELTA_GPM_X_100 = 10
 DEFAULT_ASYNC_CAPTURE_DELTA_CELSIUS_X_100 = 20
-DEFAULT_ASYNC_CAPTURE_DELTA_CT_VOLTS_X_100 = 20
 DEFAULT_THERMISTOR_BETA = 3977
 
 # Pin numbers
@@ -378,19 +400,34 @@ PULSE_PIN = 22
 ADC0_PIN = 26 # Hot Temp
 ADC1_PIN = 27 # Cold Temp
 ADC2_PIN = 28 # Current Transformer
+HOT_ADC, COLD_ADC, CT_ADC = 0, 1, 2
 
 # Other constants
-SAMPLES = 1000
-NUM_SAMPLE_AVERAGES = 1
 PARAMS_RETRY_S = 30
-FIRMWARE_COMMIT = "4ff3111ea5fe63104c437057e0040ec09df45ea7"
+FIRMWARE_COMMIT = "90f13a8a2f70134eb729df977c0394b18feb2bd7"
 """Stamped by provisioner_generator.py with the commit the build is generated from."""
 TEMPERATURE_KEYS = ("HotChannelName", "ColdChannelName", "ThermistorBeta", "AsyncCaptureDeltaCelsiusX100")
 """Present in app_config.json and the params post iff ReadTemps."""
+CT_KEYS = (
+    "CtFundamentalChannelName",
+    "CtPlainChannelName",
+    "MainsHz",
+    "CtRatio",
+    "CtPrimaryTurns",
+    "CtBurdenOhms",
+    "CtGainX1000",
+    "AsyncCaptureDeltaCtMicroAmps",
+)
+"""Present in app_config.json and the params post iff ReadCt."""
 ADC_REF_V = 3.3
 R_FIXED_KOHMS = 5.6
 THERMISTOR_R0_KOHMS = 10
 THERMISTOR_T0 = 298
+THERMISTOR_RAIL_MARGIN_V = 0.05
+"""A thermistor mean this close to either rail is an open or a short."""
+MIN_PLAUSIBLE_C = -30
+MAX_PLAUSIBLE_C = 130
+"""Outside this range no water in a pipe is; the read is a fault."""
 
 PICO_BOARD_VARIANTS = (
     "PicoWiznetEth2040",
@@ -398,6 +435,359 @@ PICO_BOARD_VARIANTS = (
     "PicoRaspberryWifi2040",
     "Unknown",
 )
+
+# ---------------------------------
+# Hardware capture
+# ---------------------------------
+# Flow and the ADC are captured by the chip's peripherals, not by the CPU:
+# a PIO state machine timestamps hall edges and the ADC free-runs, each
+# copied into a ring by DMA. Once a second the measure timer reduces what
+# arrived. Nothing runs per pulse or per sample on the CPU.
+
+IS_RP2350 = "RP2350" in os.uname().machine
+
+ADC_CLOCK_HZ = 48_000_000
+ADC_BASE = 0x400A0000 if IS_RP2350 else 0x4004C000
+ADC_CS = ADC_BASE + 0x00
+ADC_FCS = ADC_BASE + 0x08
+ADC_FIFO = ADC_BASE + 0x0C
+ADC_DIV = ADC_BASE + 0x10
+ADC_CS_EN = 1 << 0
+ADC_CS_START_MANY = 1 << 3
+ADC_CS_READY = 1 << 8
+ADC_CS_AINSEL_SHIFT = 12
+ADC_CS_RROBIN_SHIFT = 16
+ADC_FCS_EN = 1 << 0
+ADC_FCS_DREQ_EN = 1 << 3
+ADC_FCS_EMPTY = 1 << 8
+ADC_FCS_UNDER_OVER = (1 << 10) | (1 << 11)
+ADC_FCS_THRESH_1 = 1 << 24
+ADC_FIFO_DEPTH = 8
+ADC_READY_POLLS = 100
+"""A conversion takes 2 us; a MicroPython register read takes longer."""
+DREQ_ADC = 48 if IS_RP2350 else 36
+ADC_MID_COUNTS = 2048
+"""The 12-bit code of half the ADC reference: the CT input's bias."""
+ADC_VOLTS_PER_COUNT = ADC_REF_V / 4095
+
+ADC_SAMPLES_PER_CHANNEL_S = 900
+"""A multiple of 300, so a second is a whole number of cycles at 50 and
+60 Hz: 18 samples a cycle at 50 Hz, 15 at 60 Hz."""
+ADC_BLOCK_FRAMES = 180
+"""One block is 0.2 s: 10 cycles at 50 Hz, 12 at 60 Hz. 180 x 2048^2 is
+under 2^30, so the block's sum of squares is a small int."""
+CT_BIAS_TOLERANCE_V = 0.2
+"""The CT channel's mean sits at the mid-rail bias; a mean further off
+than this is a broken capture, not a current."""
+DFT_TABLE_SCALE = 1024
+
+HALL_STATE_MACHINE = 0
+"""PIO0 SM0. The Pico W's CYW43 driver prefers PIO1."""
+HALL_SM_FREQ = 3_000_000
+"""Every PIO wait loop takes three cycles and counts the timebase once,
+so the timebase counts microseconds."""
+HALL_MIN_WIDTH_US = 300
+"""An edge counts once the pin has stayed low this long, and re-arms once
+it has stayed high this long: shorter is bounce or noise."""
+HALL_SLIP_US = 4
+"""Microseconds per counted pulse the PIO spends outside its counting
+loops; added back to every interval."""
+PIO_BASES = (0x50200000, 0x50300000, 0x50400000)
+PIO_RXF0 = 0x20
+HALL_MAX_GAP_US = 60_000_000
+"""Two edges further apart than this are a stop and a start, not a rate."""
+ZERO_FLOW_GPM = 0.01
+
+DMA_COUNT = 0x0FFFFFFF if IS_RP2350 else 0x3FFFFFFF
+"""Transfers per DMA arming. On the RP2350 bits 31:28 of the count are its
+MODE field, so the count stays under 2^28: 27 hours of ADC samples at
+2700 per second there, 4.6 days on the RP2040. A channel is re-armed
+before it runs out. Transfers so far are DMA_COUNT less the count left."""
+DMA_REARM_BELOW = 100_000
+ADC_RING_BYTES = 8192
+"""4096 samples, 1.5 s at three channels."""
+HALL_RING_BYTES = 2048
+"""512 edges, 2.7 s at 185 Hz."""
+HALL_RING_MARGIN = 16
+"""Stamps a lapped read leaves alone: the DMA may write them meanwhile."""
+
+
+def _aligned_ring(nbytes):
+    """A buffer whose slice of nbytes starts on an nbytes boundary, as the
+    DMA ring mode requires. Returns the buffer (keep it referenced), the
+    slice and its address."""
+    raw = bytearray(2 * nbytes)
+    base = uctypes.addressof(raw)
+    offset = (-base) & (nbytes - 1)
+    return raw, memoryview(raw)[offset:offset + nbytes], base + offset
+
+
+@micropython.viper
+def _channel_sum(ring, window) -> int:
+    """Sum of one channel's samples over a window.
+    window: [first sample index, samples, stride, ring index mask]."""
+    samples = ptr16(ring)
+    w = ptr32(window)
+    i = w[0]
+    remaining = w[1]
+    stride = w[2]
+    mask = w[3]
+    total = 0
+    while remaining > 0:
+        total += int(samples[i & mask])
+        i += stride
+        remaining -= 1
+    return total
+
+
+@micropython.viper
+def _ct_sums(ring, window, table, sums):
+    """The CT window's sums, every sample centred on the bias:
+    sums <- [sum d, sum d^2, sum d*cos, sum d*sin].
+    window: [first sample index, samples, stride, ring index mask,
+    samples per mains cycle, bias in counts]. table: the cosine then the
+    sine of one mains cycle, scaled by DFT_TABLE_SCALE."""
+    samples = ptr16(ring)
+    w = ptr32(window)
+    t = ptr32(table)
+    out = ptr32(sums)
+    i = w[0]
+    remaining = w[1]
+    stride = w[2]
+    mask = w[3]
+    per_cycle = w[4]
+    bias = w[5]
+    total = 0
+    squares = 0
+    in_phase = 0
+    quadrature = 0
+    phase = 0
+    while remaining > 0:
+        d = int(samples[i & mask]) - bias
+        total += d
+        squares += d * d
+        in_phase += d * int(t[phase])
+        quadrature += d * int(t[per_cycle + phase])
+        phase += 1
+        if phase == per_cycle:
+            phase = 0
+        i += stride
+        remaining -= 1
+    out[0] = total
+    out[1] = squares
+    out[2] = in_phase
+    out[3] = quadrature
+
+
+@micropython.viper
+def _edge_intervals(ring, state, result):
+    """The intervals between edges new since the last call. The timebase
+    counts down, so an interval is the earlier timestamp less the later.
+    state: [first new edge index, new edges, ring index mask, last
+    timestamp, have a last timestamp, slip us, max gap us]; the last
+    timestamp and its flag are carried across calls.
+    result <- [intervals, their total us, the newest interval us]."""
+    stamps = ptr32(ring)
+    s = ptr32(state)
+    out = ptr32(result)
+    i = s[0]
+    remaining = s[1]
+    mask = s[2]
+    last = uint(s[3])
+    have_last = s[4]
+    slip = s[5]
+    max_gap = uint(s[6])
+    count = 0
+    total = 0
+    newest = 0
+    while remaining > 0:
+        stamp = uint(stamps[i & mask])
+        if have_last:
+            gap = uint(last - stamp)
+            if gap <= max_gap:
+                newest = int(gap) + slip
+                total += newest
+                count += 1
+        last = stamp
+        have_last = 1
+        i += 1
+        remaining -= 1
+    s[3] = int(last)
+    s[4] = have_last
+    out[0] = count
+    out[1] = total
+    out[2] = newest
+
+
+@rp2.asm_pio()
+def _hall_timestamps():
+    # OSR holds the minimum width in loop passes, X the timebase.
+    pull(block)
+    mov(x, invert(null))
+    # Re-arm: the pin must stay high for the minimum width.
+    label("hi_start")
+    mov(y, osr)
+    label("hi")
+    jmp(pin, "hi_y")
+    jmp(x_dec, "hi_start")
+    jmp("hi_start")
+    label("hi_y")
+    jmp(y_dec, "hi_x")
+    jmp("armed")
+    label("hi_x")
+    jmp(x_dec, "hi")
+    jmp("hi")
+    # Armed: wait for the pin to fall.
+    label("armed")
+    jmp(pin, "armed_high")
+    jmp("lo_start")
+    label("armed_high")
+    jmp(x_dec, "armed")[1]
+    jmp("armed")
+    # The pin must stay low for the minimum width; a bounce re-arms.
+    label("lo_start")
+    mov(y, osr)
+    label("lo")
+    jmp(pin, "armed")
+    jmp(y_dec, "lo_x")
+    mov(isr, x)
+    push(noblock)
+    jmp("hi_start")
+    label("lo_x")
+    jmp(x_dec, "lo")
+    jmp("lo")
+
+
+class HallCapture:
+    """Falling hall edges, timestamped in microseconds by a PIO state
+    machine and copied by DMA into a ring of 32-bit stamps."""
+
+    def __init__(self, pin):
+        self.raw, self.ring, self.ring_address = _aligned_ring(HALL_RING_BYTES)
+        self.mask = HALL_RING_BYTES // 4 - 1
+        self.state = rp2.StateMachine(HALL_STATE_MACHINE, _hall_timestamps, freq=HALL_SM_FREQ, jmp_pin=pin)
+        self.dma = rp2.DMA()
+        pio, sm = HALL_STATE_MACHINE // 4, HALL_STATE_MACHINE % 4
+        self.fifo_address = PIO_BASES[pio] + PIO_RXF0 + 4 * sm
+        self.ctrl = self.dma.pack_ctrl(
+            size=2, inc_read=False, inc_write=True, ring_size=11, ring_sel=True, treq_sel=8 * pio + 4 + sm
+        )
+        self.intervals_state = array("i", [0, 0, self.mask, 0, 0, HALL_SLIP_US, HALL_MAX_GAP_US])
+        self.result = array("i", [0, 0, 0])
+        self.consumed = 0
+        """Edges written since arming that intervals() has read."""
+
+    def start(self):
+        self.arm()
+        self.state.put(HALL_MIN_WIDTH_US)
+        self.state.active(1)
+
+    def arm(self):
+        """(Re)start the DMA at the head of the ring. The PIO timebase runs
+        on, so the last stamp still pairs with the next."""
+        self.dma.active(0)
+        self.dma.config(read=self.fifo_address, write=self.ring_address, count=DMA_COUNT, ctrl=self.ctrl, trigger=True)
+        self.consumed = 0
+
+    def intervals(self):
+        """(new edges, intervals, their total us, the newest interval us)
+        since the last call. More edges than the ring holds means the
+        oldest were overwritten: the intervals come from the newest stamps
+        only, unpaired with the last stamp read."""
+        if self.dma.count < DMA_REARM_BELOW:
+            self.arm()
+            return 0, 0, 0, 0
+        written = DMA_COUNT - self.dma.count
+        new_edges = written - self.consumed
+        start = self.consumed
+        readable = self.mask + 1 - HALL_RING_MARGIN
+        if new_edges > readable:
+            start = written - readable
+            self.intervals_state[4] = 0
+        self.intervals_state[0] = start
+        self.intervals_state[1] = written - start
+        _edge_intervals(self.ring, self.intervals_state, self.result)
+        self.consumed = written
+        return new_edges, self.result[0], self.result[1], self.result[2]
+
+
+class AdcCapture:
+    """The ADC free-running in round-robin over `channels`, in order, at
+    ADC_SAMPLES_PER_CHANNEL_S each, copied by DMA into a ring of 12-bit
+    samples. A frame is one sample of each channel; the ring is handed
+    out in blocks of ADC_BLOCK_FRAMES frames, each block once."""
+
+    def __init__(self, channels):
+        self.channels = channels
+        self.raw, self.ring, self.ring_address = _aligned_ring(ADC_RING_BYTES)
+        self.mask = ADC_RING_BYTES // 2 - 1
+        self.block_samples = ADC_BLOCK_FRAMES * len(channels)
+        self.dma = rp2.DMA()
+        self.ctrl = self.dma.pack_ctrl(
+            size=1, inc_read=False, inc_write=True, ring_size=13, ring_sel=True, treq_sel=DREQ_ADC
+        )
+        self.overruns = 0
+        self.consumed = 0
+        """Samples since arming handed out or skipped; always a frame
+        start, so the channel of sample k is its position from here."""
+
+    def position(self, adc_input):
+        """Where the input's sample sits in a frame."""
+        return self.channels.index(adc_input)
+
+    def start(self):
+        # A soft reset leaves the ADC free-running. Stop it, and let a
+        # conversion in flight finish before the drain: one landing after
+        # it would shift every frame by a channel.
+        machine.mem32[ADC_CS] = ADC_CS_EN
+        for _ in range(ADC_READY_POLLS):
+            if machine.mem32[ADC_CS] & ADC_CS_READY:
+                break
+        machine.mem32[ADC_FCS] = ADC_FCS_EN | ADC_FCS_UNDER_OVER
+        for _ in range(ADC_FIFO_DEPTH):  # drain what an earlier run left
+            if machine.mem32[ADC_FCS] & ADC_FCS_EMPTY:
+                break
+            machine.mem32[ADC_FIFO]
+        machine.mem32[ADC_DIV] = (ADC_CLOCK_HZ * 256) // (ADC_SAMPLES_PER_CHANNEL_S * len(self.channels)) - 256
+        machine.mem32[ADC_FCS] = ADC_FCS_THRESH_1 | ADC_FCS_DREQ_EN | ADC_FCS_EN
+        self.dma.config(read=ADC_FIFO, write=self.ring_address, count=DMA_COUNT, ctrl=self.ctrl, trigger=True)
+        rrobin = 0
+        for adc_input in self.channels:
+            rrobin |= 1 << adc_input
+        machine.mem32[ADC_CS] = (
+            (rrobin << ADC_CS_RROBIN_SHIFT)
+            | (self.channels[0] << ADC_CS_AINSEL_SHIFT)
+            | ADC_CS_START_MANY
+            | ADC_CS_EN
+        )
+        # The round-robin converts AINSEL first, so sample 0 starts a frame.
+        self.consumed = 0
+
+    def stop(self):
+        machine.mem32[ADC_CS] = ADC_CS_EN
+        machine.mem32[ADC_FCS] = 0
+        self.dma.active(0)
+
+    def new_blocks(self):
+        """(first sample, blocks): the complete blocks since the last call,
+        contiguous, the first sample counted from arming (the reductions
+        mask it into the ring). Unread samples that no longer fit the ring
+        beside a block being written are skipped whole frames at a time and
+        counted in `overruns`."""
+        if self.dma.count < DMA_REARM_BELOW:
+            self.stop()
+            self.start()
+            return 0, 0
+        unread = DMA_COUNT - self.dma.count - self.consumed
+        if unread > self.mask + 1 - self.block_samples:
+            self.overruns += 1
+            nch = len(self.channels)
+            self.consumed += unread // nch * nch
+            return 0, 0
+        first = self.consumed
+        blocks = max(unread, 0) // self.block_samples
+        self.consumed += blocks * self.block_samples
+        return first, blocks
 
 
 def _atomic_write(path, data):
@@ -416,12 +806,11 @@ def _atomic_write(path, data):
 
 class AsyncBtuMeter:
     '''
-    BTU meter with coordinated measure of flow, temp and pump power.
-    Designed for async reporting on change for all 3 and also
-    synchronous reporting happening at a default of 60 seconds
-    Flow meter expected range: 15-150 Hz (67ms - 6.7ms periods)
-    Jitter threshold: > 400 Hz (< 2.5ms period) indicates physical bounce
-    self.read_ct is True iff CtNodeName is not None
+    BTU meter: flow, hot and cold water temperatures and a circulator's CT
+    current, captured in hardware and measured once a second. Reports on
+    change (async) and on the capture period (sync, 60 s by default).
+    self.read_temps and self.read_ct come from the params answer; a fresh
+    pico reads neither until the scada says so.
     '''
     def __init__(self):
         # Unique ID
@@ -433,9 +822,8 @@ class AsyncBtuMeter:
         Pin(ADC1_PIN, Pin.IN)
         Pin(ADC2_PIN, Pin.IN)
         self.pulse_pin = machine.Pin(PULSE_PIN, machine.Pin.IN, machine.Pin.PULL_UP)
-        self.adc_hot = machine.ADC(ADC0_PIN)
-        self.adc_cold = machine.ADC(ADC1_PIN)
-        self.adc_ct = machine.ADC(ADC2_PIN)
+        for adc_pin in (ADC0_PIN, ADC1_PIN, ADC2_PIN):
+            machine.ADC(adc_pin)  # puts the pad in analog mode
 
         # Load configurations
         self.load_comms_config()
@@ -446,24 +834,26 @@ class AsyncBtuMeter:
             app_config = {}
         self.load_app_config(app_config)
         self.reset_cause, self_reset_count = read_reset_cause()
-        self.link = Link(self.wifi_or_ethernet, self.wifi_name, self.wifi_password, self_reset_count)
+        self.link = Link(self.wifi_or_ethernet, self.wifi_name, self.wifi_password, self_reset_count, country=self.country)
         self.http = HttpClient(self.base_url, self.link)
         self.heartbeat = Heartbeat(self.http, self.actor_node_name, self.hw_uid, self.reset_cause)
 
-        # Flow measurement state
-        self._tick_count = 0 # Only modified by pulse_callback (ISR)
-        self.ready_for_new_measurement = True
-        self.measurement_start_ms = None  # this signals no flow
-        self.completed_elapsed_ms = None
-        self.completed_tick_count = 0
-        self.flow_data_ready = False # set True by pulse_callback, False by flow_timer 
+        # Capture
+        self.hall = None
+        self.adc = None
+        self.adc_window = array("i", [0, ADC_BLOCK_FRAMES, 0, 0, 0, ADC_MID_COUNTS])
+        self.ct_sums = array("i", [0, 0, 0, 0])
+        self.dft_table = None
+        self.last_rate_hz = 0.0
+        self.last_edge_ms = None
 
         # Measurements
         self.gpm = None
         self.hz = None
         self.hot = None
         self.cold = None
-        self.pump_ct_voltage = None
+        self.ct_fundamental_amps = None
+        self.ct_plain_amps = None
 
         # Initialize last_sent values to force first send
         self.last_sent_gpm = -999
@@ -472,28 +862,16 @@ class AsyncBtuMeter:
         heartbeat, so the failure count runs on the heartbeat's clock."""
         self.last_sent_hot = -999
         self.last_sent_cold = -999
-        self.last_sent_pump_ct_voltage = -999
+        self.last_sent_ct_fundamental_amps = -999
+        self.last_sent_ct_plain_amps = -999
 
         # Timers
         self.last_sync_report_s = 0
-        self.capture_offset_seconds = 0 
-        self.temp_timer = machine.Timer(-1)
-        self.flow_timer = machine.Timer(-1)
+        self.capture_offset_seconds = 0
+        self.measure_timer = machine.Timer(-1)
 
         # main loop variables
-        self.last_flow_calc_ms = None
         self.pending_async_check = False
-
-        # Debt tracking for disruption recovery
-        self.period_us_3 = None
-        self.period_us_2 = None
-        self.period_us_1 = None
-        self.period_us_0 = None
-        self.disruption_recovery = 0
-        self.double_debt_us = 0
-        self.avg_double = 20000
-        self.last_pulse_us = None
-        self.toss_measurement = False
 
     # ---------------------------------
     # Communication
@@ -510,6 +888,9 @@ class AsyncBtuMeter:
         self.pico_board_variant = self.determine_pico_board_variant(comms_config.get("PicoBoardVariant"))
         self.wifi_name = comms_config.get("WifiName", None)
         self.wifi_password = comms_config.get("WifiPassword", None)
+        # Absent on a pico provisioned before the field: the radio keeps
+        # MicroPython's worldwide channels.
+        self.country = comms_config.get("Country")
         self.base_url = comms_config.get("BaseUrl", None)
         if self.wifi_or_ethernet=='wifi':
             if self.wifi_name is None:
@@ -557,15 +938,24 @@ class AsyncBtuMeter:
         self.read_temps = app_config.get("ReadTemps", False)
         self.hot_channel_name = app_config.get("HotChannelName") if self.read_temps else None
         self.cold_channel_name = app_config.get("ColdChannelName") if self.read_temps else None
-        self.ct_channel_name = app_config.get("CtChannelName", None)
+        # Likewise the CT: read only once a params answer says ReadCt, and
+        # then with every CT setting the answer carries; none has a default.
+        self.read_ct = app_config.get("ReadCt", False) and all(k in app_config for k in CT_KEYS)
+        ct = app_config if self.read_ct else {}
+        self.ct_fundamental_channel_name = ct.get("CtFundamentalChannelName")
+        self.ct_plain_channel_name = ct.get("CtPlainChannelName")
+        self.mains_hz = ct.get("MainsHz")
+        self.ct_ratio = ct.get("CtRatio")
+        self.ct_primary_turns = ct.get("CtPrimaryTurns")
+        self.ct_burden_ohms = ct.get("CtBurdenOhms")
+        self.ct_gain_x1000 = ct.get("CtGainX1000")
+        self.async_capture_delta_ct_micro_amps = ct.get("AsyncCaptureDeltaCtMicroAmps")
         self.send_hz = app_config.get("SendHz", False)
-        self.read_ct_voltage = self.ct_channel_name is not None
         self.thermistor_beta = app_config.get("ThermistorBeta", DEFAULT_THERMISTOR_BETA)
         self.capture_period_s = app_config.get("CapturePeriodS", DEFAULT_CAPTURE_PERIOD_S)
         self.gallons_per_pulse = app_config.get("GallonsPerPulse", DEFAULT_GALLONS_PER_PULSE)
         self.async_capture_delta_gpm_x_100 = app_config.get("AsyncCaptureDeltaGpmX100", DEFAULT_ASYNC_CAPTURE_DELTA_GPM_X_100)
         self.async_capture_delta_celsius_x_100 = app_config.get("AsyncCaptureDeltaCelsiusX100", DEFAULT_ASYNC_CAPTURE_DELTA_CELSIUS_X_100)
-        self.async_capture_delta_ct_volts_x_100 = app_config.get("AsyncCaptureDeltaCtVoltsX100", DEFAULT_ASYNC_CAPTURE_DELTA_CT_VOLTS_X_100)
 
     def save_app_config(self, config_dict):
         try:
@@ -579,21 +969,27 @@ class AsyncBtuMeter:
             "ActorNodeName": self.actor_node_name,
             "FlowChannelName": self.flow_channel_name,
             "SendHz": self.send_hz,
-            "ReadCtVoltage": self.read_ct_voltage,
+            "ReadCt": self.read_ct,
             "ReadTemps": self.read_temps,
             "CapturePeriodS": self.capture_period_s,
             "GallonsPerPulse": self.gallons_per_pulse,
             "AsyncCaptureDeltaGpmX100": self.async_capture_delta_gpm_x_100,
-            "AsyncCaptureDeltaCtVoltsX100": self.async_capture_delta_ct_volts_x_100,
             "PicoBoardVariant": self.pico_board_variant,
             "MicropythonVersion": os.uname().release,
             "FirmwareCommit": FIRMWARE_COMMIT,
             "MacAddress": self.link.mac_address(),
             "TypeName": "async.btu.params",
-            "Version": "110"
+            "Version": "120"
         }
-        if self.read_ct_voltage:
-            params["CtChannelName"] = self.ct_channel_name
+        if self.read_ct:
+            params["CtFundamentalChannelName"] = self.ct_fundamental_channel_name
+            params["CtPlainChannelName"] = self.ct_plain_channel_name
+            params["MainsHz"] = self.mains_hz
+            params["CtRatio"] = self.ct_ratio
+            params["CtPrimaryTurns"] = self.ct_primary_turns
+            params["CtBurdenOhms"] = self.ct_burden_ohms
+            params["CtGainX1000"] = self.ct_gain_x1000
+            params["AsyncCaptureDeltaCtMicroAmps"] = self.async_capture_delta_ct_micro_amps
         if self.read_temps:
             params["HotChannelName"] = self.hot_channel_name
             params["ColdChannelName"] = self.cold_channel_name
@@ -618,14 +1014,13 @@ class AsyncBtuMeter:
             "ReadTemps",
             "HotChannelName",
             "ColdChannelName",
-            "CtChannelName",
             "ThermistorBeta",
+            "ReadCt",
             "CapturePeriodS",
             "GallonsPerPulse",
             "AsyncCaptureDeltaGpmX100",
             "AsyncCaptureDeltaCelsiusX100",
-            "AsyncCaptureDeltaCtVoltsX100",
-        )
+        ) + CT_KEYS
 
         changed = any(
             k in updated_config and updated_config[k] != current.get(k)
@@ -642,6 +1037,11 @@ class AsyncBtuMeter:
         if not new_config["ReadTemps"]:
             for k in TEMPERATURE_KEYS:
                 new_config.pop(k, None)
+        if not new_config["ReadCt"]:
+            for k in CT_KEYS:
+                new_config.pop(k, None)
+        for k in [k for k, v in new_config.items() if v is None]:
+            del new_config[k]
 
         self.save_app_config(new_config)
         if late:
@@ -682,263 +1082,154 @@ class AsyncBtuMeter:
         except Exception as e:
             print("Code update failed:", e)
 
+
     # ---------------------------------
     # Measurements
     # ---------------------------------
 
     def celsius_from_volts(self, volts):
-        #  Uses Beta formula with THERMISTOR_BETA of 3977
-        # TODO: consider adding thermistor_beta to app_config?
-        if volts <= 0.001 or volts >= 3.299:
+        '''Beta-formula temperature of a thermistor mean, or None when the
+        read is a fault: within THERMISTOR_RAIL_MARGIN_V of either rail (an
+        open or a short) or outside what water in a pipe can be.'''
+        if volts <= THERMISTOR_RAIL_MARGIN_V or volts >= ADC_REF_V - THERMISTOR_RAIL_MARGIN_V:
             return None
-        # Use Beta Formula
         r_therm = 1 / ((ADC_REF_V / volts - 1) / R_FIXED_KOHMS)
         thermistor_beta = self.thermistor_beta
         if thermistor_beta is None or thermistor_beta == 0:
             thermistor_beta = DEFAULT_THERMISTOR_BETA
-        return 1 / ((1 / THERMISTOR_T0) + (math.log(r_therm / THERMISTOR_R0_KOHMS) / thermistor_beta)) - 273
-
-    def measure_temp(self, adc_channel, n_samples=100):
-        # Measure voltage in microvolts (for temp) Takes ~1.7ms for 100 samples.
-        try:
-            reading_sum = 0
-            for _ in range(n_samples):
-                reading_sum += adc_channel.read_u16()
-            avg_reading = reading_sum / n_samples
-            avg_voltage =  avg_reading * ADC_REF_V / 65535
-            # print(f"avg voltage is {avg_voltage}")
-            return self.celsius_from_volts(avg_voltage)
-        except Exception as e:
-            print(f"Temp measurement failed: {e}")
+        celsius = 1 / ((1 / THERMISTOR_T0) + (math.log(r_therm / THERMISTOR_R0_KOHMS) / thermistor_beta)) - 273
+        if celsius < MIN_PLAUSIBLE_C or celsius > MAX_PLAUSIBLE_C:
             return None
+        return celsius
 
-    def measure_ct_voltage(self):
-        #Sample the current transformer (CT) ADC channel.
-        #
-        #Collects 200 successive ADC readings as quickly as possible,
-        #timestamping each sample. A typical loop iteration takes ~95 µs
-        #without explicit delays, so 200 samples span ~19 ms. This
-        #comfortably covers at least one full 60 Hz AC cycle
-        #(period ≈ 16.7 ms).
-
-        # Notes:
-        #    - At 60 Hz, 200 samples correspond to ~83 µs/sample if perfectly
-        #    distributed; in practice this function achieves ~95 µs/sample.
-        #    - The function reduces the collected data to just the peak ADC
-        #    value and its first timestamp.
-        if not self.read_ct_voltage:
-            return
-        try:
-            readings = []
-            while len(readings) < 200:
-                readings.append(self.adc_ct.read_u16())
-            
-            max_reading = max(readings)
-            max_voltage = (max_reading * 3.3 / 65535)
-            return max_voltage
-        except Exception as e:
-            print(f"CT measurement failed: {e}")
-            return None
-
-    def pulse_callback(self, pin):
-        # Flow pulse interrupt handler. Implements debt tracking to handle
-        # timing disruptions where pulses queue up during CPU-intensive operations.
-        #
-        # Debt mechanism: When a disruption causes a LONG period followed by
-        # SHORT catch-up pulses, we track the "debt" (missed time) and adjust
-        # the final measurement accordingly.
-        #
-        # Also we delay the start if there is active debt
-        now_ms = utime.ticks_ms()
-        now_us = utime.ticks_us()
-
-        # Update period history
-        if not self.last_pulse_us:
-            self.last_pulse_us = now_us
-        else:
-            # Shift history
-            self.period_us_3 = self.period_us_2
-            self.period_us_2 = self.period_us_1
-            self.period_us_1 = self.period_us_0
-            self.period_us_0 = now_us - self.last_pulse_us
-
-            self.last_pulse_us = now_us
-            if self.toss_measurement:
-                return
-
-            # Handle jitter and/or the LONG/SHORT/SHORT..
-            if (self.double_debt_us == 0 and 
-                self.period_us_1 and self.period_us_2 and self.period_us_3):
-
-                if self.disruption_recovery > 0:
-                    self.disruption_recovery -= 1
-
-                else:
-                    # Average (times 2 to avoid float)
-                    avg_double = self.period_us_3 + self.period_us_2
-
-                    # Check if current period is SHORT (>1ms shorter than expected)
-                    if avg_double - 2 * self.period_us_0 > 2000:
-                        # print(f"SHORT TICK: {self.period_us_0}, tick count {self._tick_count}")
-                        debt_floor_double = avg_double - 2 * self.period_us_0
-
-                        # Check if previous period was LONG enough to create multi-tick debt
-                        if 2 * self.period_us_1 > avg_double + debt_floor_double + 500:
-                            # Multi-tick debt detected
-                            double_debt_us = 2 * self.period_us_1 - avg_double
-                            self.avg_double = avg_double
-                            self.disruption_recovery = 2 # Skip next 2 pattern checks 
-
-                            # Bail if 4 catch-up ticks at ~1000us each can recover: 4*avg_double - 8000
-                            max_recoverable = min(4 * avg_double - 8000, 800_000)
-                            if double_debt_us > max_recoverable:
-                                self.toss_measurement = True
-                                self.double_debt_us = 0
-                            else:
-                                # set ready_for_new_measurement flag to trigger a reset
-                                # IF _tick_count happens to be 0. This is so that the LONG
-                                # is included along with the shorts....
-                                self.double_debt_us = double_debt_us
-                                if self._tick_count == 0:
-                                    # print(f"RESET - should trigger new tick 0 after debt clears")
-                                    self.flow_data_ready = False
-                                    self.ready_for_new_measurement = True
-
-                        # "bookend" debt detected - clears immediately
-                        elif 2 * self.period_us_1 > avg_double + 500:
-                            self.disruption_recovery = 1
-                            # ... unless the long tick happened before 0
-                            if self._tick_count == 0:
-                                self.flow_data_ready = False
-                                self.ready_for_new_measurement = True
-
-                        elif self.period_us_0 < 2500: # < 2.5ms = > 400 Hz
-                            # JITTER! Physical switch bounce/oscillation - don't count it
-                            # print(f"JITTER detected: {self.period_us_0} us with no preceding long")
-                            return
-
-            elif self.double_debt_us > 0:
-                # paying off debt
-                # print("PAYING OFF DEBT")
-                payoff = self.avg_double - 2 * self.period_us_0
-                if payoff > 1000:
-                    new_debt = self.double_debt_us - payoff
-                    if new_debt < 1000:
-                        self.double_debt_us = 0
-                    else:
-                        self.double_debt_us = new_debt
-                else:
-                    if self.double_debt_us > 1000:
-                        self.toss_measurement = True
-                        self.double_debt_us = 0
-                        return
-                    else:
-                        self.double_debt_us = 0
-                        self.avg_double = None
-
-        # Handle start of a new measurement period
-        if self.ready_for_new_measurement:
-            if self.double_debt_us > 0: # still working off debt ... delay
-                return
-
-            # Start measurement cycle debt-free
-            self.measurement_start_ms = now_ms
-            self._tick_count = 0
-            self.ready_for_new_measurement = False
-            return
-
-        # Normal case!
-        if self.measurement_start_ms is not None:
-            self._tick_count += 1
-            elapsed_ms = now_ms - self.measurement_start_ms
-
-            # Don't overwrite if not processed yet
-            if elapsed_ms >= 800 and not self.flow_data_ready:
-
-                self.completed_tick_count = self._tick_count
-                self.completed_elapsed_ms = elapsed_ms
-                self.flow_data_ready = True
-
-    def adjust_for_debt(self):
-        if self.avg_double is None or self.avg_double == 0:
-            return
-        if self.double_debt_us > 0:
-            # Calculate how many ticks were compressed into catch-up bursts
-            debt_ticks = int( (self.double_debt_us // self.avg_double) + 0.5) # round
-            adjusted_tick_count = self.completed_tick_count + debt_ticks
-            adjusted_elapsed_ms = self.completed_elapsed_ms + (self.double_debt_us // 2000)
-
-            self.completed_tick_count = adjusted_tick_count
-            self.completed_elapsed_ms = adjusted_elapsed_ms
-
-            # Clear debt since we've accounted for it
-            self.double_debt_us = 0
-
-    def calculate_flow(self):
-        # Calculate gpm, unless self.send_hz in which case calculate hz
-        if self.completed_elapsed_ms is None or self.completed_elapsed_ms == 0:
-            return
-
-        elapsed_s = self.completed_elapsed_ms / 1000.0
-        self.hz = self.completed_tick_count / elapsed_s
-
-        gallons = self.completed_tick_count * self.gallons_per_pulse
-        minutes = elapsed_s / 60.0
-        self.gpm = gallons / minutes if minutes > 0 else 0.0
-
-    def measure_temps_and_ct(self, timer):
-        # Timer callback: Runs at t=850ms, 1850ms, 2850ms...
-        # Intentionally offset from flow measurement window (0-800ms)
-        # to avoid interference with pulse counting
-        #
-        # blocks for 3.5 ms, 3.5 ms, then 20 ms
-
-        # print(f"Measuring temps and CT at tick {self._tick_count}")
+    def adc_channels(self):
+        """The ADC inputs the round-robin covers, in input order."""
+        channels = []
         if self.read_temps:
-            self.hot = self.measure_temp(self.adc_hot) # ~3.5 ms
-            self.cold = self.measure_temp(self.adc_cold) # ~ 3.5 ms
+            channels += [HOT_ADC, COLD_ADC]
+        if self.read_ct:
+            channels.append(CT_ADC)
+        return channels
 
-        if self.read_ct_voltage:
-            self.pump_ct_voltage = self.measure_ct_voltage() # ~ 20 ms
+    def start_capture(self):
+        self.hall = HallCapture(self.pulse_pin)
+        self.hall.start()
+        channels = self.adc_channels()
+        if channels:
+            self.adc = AdcCapture(channels)
+            self.adc.start()
+        if self.read_ct:
+            per_cycle = ADC_SAMPLES_PER_CHANNEL_S // self.mains_hz
+            self.dft_table = array(
+                "i",
+                [round(DFT_TABLE_SCALE * math.cos(2 * math.pi * k / per_cycle)) for k in range(per_cycle)]
+                + [round(DFT_TABLE_SCALE * math.sin(2 * math.pi * k / per_cycle)) for k in range(per_cycle)],
+            )
 
-    def reset_flow_measurement(self):
-        # resets all flow measurement state for next cycle
-        self.flow_data_ready = False
-        self.measurement_start_ms = None
-        self.ready_for_new_measurement = True
-        # Let main loop know its time send an async report ...
+    def measure(self, timer):
+        """Timer callback, once a second: reduce what the capture hardware
+        gathered since the last call. A failure is printed and the next
+        second runs as usual."""
+        # Raised out of a scheduled callback, an exception surfaces inside
+        # whatever the main loop was running, where a bare except can hide it.
+        try:
+            self.measure_flow()
+            if self.adc is not None:
+                self.measure_adc()
+        except Exception as e:
+            print(f"measure failed: {e!r}")
+            print_exception(e)
         self.pending_async_check = True
-        self.disruption_recovery = 0
 
-    def manage_flow(self, timer):
-        if self.toss_measurement:
-            # print("Tossing corrupted measurement")
-            self.toss_measurement = False
-            # NOT updating gpm with corrupted measurement
-            self.reset_flow_measurement()
+    def measure_flow(self):
+        """Flow from the intervals between this second's edges. Between
+        edges the rate is at most one pulse over the time since the last
+        edge, so a stopping flow sinks to zero rather than holding."""
+        now_ms = utime.ticks_ms()
+        new_edges, intervals, total_us, newest_us = self.hall.intervals()
+        if intervals > 0:
+            hz = intervals * 1_000_000 / total_us
+            self.last_rate_hz = 1_000_000 / newest_us
+            self.last_edge_ms = now_ms
+        elif new_edges > 0:
+            # A first edge after a stop: no interval to time yet.
+            hz = 0.0
+            self.last_rate_hz = 0.0
+            self.last_edge_ms = now_ms
+        elif self.last_edge_ms is not None:
+            age_s = utime.ticks_diff(now_ms, self.last_edge_ms) / 1000
+            hz = min(self.last_rate_hz, 1 / age_s) if age_s > 0 else self.last_rate_hz
+        else:
+            hz = 0.0
+        gpm = hz * self.gallons_per_pulse * 60
+        if gpm < ZERO_FLOW_GPM:
+            gpm = 0.0
+            hz = 0.0
+        self.gpm = gpm
+        self.hz = hz
+
+    def measure_adc(self):
+        """Temperatures and CT currents from this second's complete blocks."""
+        first, blocks = self.adc.new_blocks()
+        if blocks == 0:
+            # An overrun or a re-arm: no reading this second, rather than
+            # last second's posted again as current.
+            self.hot = self.cold = None
+            self.ct_fundamental_amps = self.ct_plain_amps = None
             return
+        self.adc_window[2] = len(self.adc.channels)
+        self.adc_window[3] = self.adc.mask
+        if self.read_temps:
+            self.hot = self.celsius_from_volts(self.adc_mean_volts(HOT_ADC, first, blocks))
+            self.cold = self.celsius_from_volts(self.adc_mean_volts(COLD_ADC, first, blocks))
+        if self.read_ct:
+            self.measure_ct(first, blocks)
 
-        # No ticks this last second <-> measurement_start_ms is None
-        if self.measurement_start_ms is None:
-            self.gpm = 0
-            if self.send_hz:
-                self.hz = 0
-            self.completed_tick_count = 0
-            self.completed_elapsed_ms = 1000
-            self.reset_flow_measurement()
+    def adc_mean_volts(self, adc_input, first, blocks):
+        """The input's mean over the blocks, in volts."""
+        window = self.adc_window
+        position = self.adc.position(adc_input)
+        total = 0
+        for b in range(blocks):
+            window[0] = first + b * self.adc.block_samples + position
+            total += _channel_sum(self.adc.ring, window)
+        return total / (blocks * ADC_BLOCK_FRAMES) * ADC_VOLTS_PER_COUNT
+
+    def measure_ct(self, first, blocks):
+        """The CT's fundamental and plain RMS in primary amps. Each block
+        holds whole mains cycles; the second's value is the RMS over its
+        blocks. A CT mean off the mid-rail bias is a broken capture and
+        leaves both readings None."""
+        window = self.adc_window
+        window[4] = ADC_SAMPLES_PER_CHANNEL_S // self.mains_hz
+        position = self.adc.position(CT_ADC)
+        bias_sum = 0
+        fundamental_sq = 0.0
+        plain_sq = 0.0
+        n = ADC_BLOCK_FRAMES
+        for b in range(blocks):
+            window[0] = first + b * self.adc.block_samples + position
+            _ct_sums(self.adc.ring, window, self.dft_table, self.ct_sums)
+            total, squares, in_phase, quadrature = self.ct_sums
+            bias_sum += total
+            mean = total / n
+            plain_sq += max(squares / n - mean * mean, 0.0)
+            # Single-bin DFT over whole cycles: the fundamental's amplitude
+            # is 2|X|/N; its RMS is that over sqrt(2).
+            amplitude = 2 * math.sqrt(in_phase * in_phase + quadrature * quadrature) / (n * DFT_TABLE_SCALE)
+            fundamental_sq += amplitude * amplitude / 2
+        bias_volts = (ADC_MID_COUNTS + bias_sum / (blocks * n)) * ADC_VOLTS_PER_COUNT
+        if abs(bias_volts - ADC_REF_V / 2) > CT_BIAS_TOLERANCE_V:
+            print(f"CT channel mean {bias_volts:.3f} V is off the bias; no CT reading")
+            self.ct_fundamental_amps = None
+            self.ct_plain_amps = None
             return
-
-        # active measurement, but haven't gotten all our ticks
-        if not self.flow_data_ready:
-            self.completed_tick_count = self._tick_count
-            self.completed_elapsed_ms = utime.ticks_ms() - self.measurement_start_ms
-
-        # Calculate gpm (either from ISR data or from what we captured above)
-        self.adjust_for_debt()
-        self.calculate_flow()
-
-        # ready for new measurement
-        self.reset_flow_measurement()
+        amps_per_count = (
+            ADC_VOLTS_PER_COUNT * self.ct_ratio / (self.ct_burden_ohms * self.ct_primary_turns)
+            * self.ct_gain_x1000 / 1000
+        )
+        self.ct_fundamental_amps = math.sqrt(fundamental_sq / blocks) * amps_per_count
+        self.ct_plain_amps = math.sqrt(plain_sq / blocks) * amps_per_count
 
     # ---------------------------------
     # Posting data
@@ -976,10 +1267,13 @@ class AsyncBtuMeter:
                 measurements.append(round(self.cold * 100))
                 units.append("CelsiusTimes100")
 
-            if self.read_ct_voltage and self.pump_ct_voltage is not None:
-                about_nodes.append(self.ct_channel_name)
-                measurements.append(round(self.pump_ct_voltage * 100))
-                units.append("VoltsTimes100")
+            if self.read_ct and self.ct_fundamental_amps is not None:
+                about_nodes.append(self.ct_fundamental_channel_name)
+                measurements.append(round(self.ct_fundamental_amps * 1_000_000))
+                units.append("CurrentRmsMicroAmps")
+                about_nodes.append(self.ct_plain_channel_name)
+                measurements.append(round(self.ct_plain_amps * 1_000_000))
+                units.append("CurrentRmsMicroAmps")
 
             if about_nodes:
                 print(f"SYNC SEND → {about_nodes} {measurements}")
@@ -989,8 +1283,8 @@ class AsyncBtuMeter:
             about_nodes = []
             measurements = []
             units = []
-            if flow_val is None and self.hot is None and self.cold is None:
-                print(f"Skipping async - missing data: flow: {flow_val}{flow_unit}, hot={self.hot}, cold={self.cold}")
+            if flow_val is None and self.hot is None and self.cold is None and self.ct_fundamental_amps is None:
+                print(f"Skipping async - missing data: flow: {flow_val}{flow_unit}, hot={self.hot}, cold={self.cold}, ct={self.ct_fundamental_amps}")
                 return
             if flow_val is not None and self.gpm is not None:
                 if 100 * abs(self.gpm - self.last_sent_gpm) > self.async_capture_delta_gpm_x_100:
@@ -998,26 +1292,32 @@ class AsyncBtuMeter:
                     measurements.append(round(flow_val * 100))
                     units.append(flow_unit)
                     print(f"Flow changed: {self.last_sent_gpm:.3f} -> {self.gpm:.3f} GPM")
-            
+
             if self.hot is not None:
                 if 100 * abs(self.hot - self.last_sent_hot) > self.async_capture_delta_celsius_x_100:
                     about_nodes.append(self.hot_channel_name)
                     measurements.append(round(self.hot * 100)) # Send as centi-Celsius
                     units.append("CelsiusTimes100")
                     print(f"hot temp changed: {self.last_sent_hot:.3f} -> {self.hot:.3f} deg C")
-            
+
             if self.cold is not None:
                 if 100 * abs(self.cold - self.last_sent_cold) > self.async_capture_delta_celsius_x_100:
                     about_nodes.append(self.cold_channel_name)
                     measurements.append(round(self.cold * 100)) # Send as centi-Celsius
                     units.append("CelsiusTimes100")
                     print(f"cold temp changed: {self.last_sent_cold:.3f} -> {self.cold:.3f} deg C")
-            
-            if self.read_ct_voltage and self.pump_ct_voltage is not None:
-                if 100 * abs(self.pump_ct_voltage - self.last_sent_pump_ct_voltage) > self.async_capture_delta_ct_volts_x_100:
-                    about_nodes.append(self.ct_channel_name)
-                    measurements.append(round(self.pump_ct_voltage * 100)) # Send as centi-volts
-                    units.append("VoltsTimes100")
+
+            if self.read_ct and self.ct_fundamental_amps is not None:
+                delta_amps = self.async_capture_delta_ct_micro_amps / 1_000_000
+                if (abs(self.ct_fundamental_amps - self.last_sent_ct_fundamental_amps) > delta_amps
+                        or abs(self.ct_plain_amps - self.last_sent_ct_plain_amps) > delta_amps):
+                    about_nodes.append(self.ct_fundamental_channel_name)
+                    measurements.append(round(self.ct_fundamental_amps * 1_000_000))
+                    units.append("CurrentRmsMicroAmps")
+                    about_nodes.append(self.ct_plain_channel_name)
+                    measurements.append(round(self.ct_plain_amps * 1_000_000))
+                    units.append("CurrentRmsMicroAmps")
+                    print(f"CT changed: {self.last_sent_ct_fundamental_amps:.3f} -> {self.ct_fundamental_amps:.3f} A fundamental")
 
             if about_nodes:
                 self.post_btu_data(about_nodes, measurements, units)
@@ -1045,27 +1345,19 @@ class AsyncBtuMeter:
             self.last_sent_hot = self.hot
         if self.cold_channel_name in about_nodes:
             self.last_sent_cold = self.cold
-        if self.read_ct_voltage and self.ct_channel_name in about_nodes:
-            self.last_sent_pump_ct_voltage = self.pump_ct_voltage
+        if self.read_ct and self.ct_fundamental_channel_name in about_nodes:
+            self.last_sent_ct_fundamental_amps = self.ct_fundamental_amps
+            self.last_sent_ct_plain_amps = self.ct_plain_amps
         return True
 
     def start_timers(self):
-        self.pulse_pin.irq(trigger=machine.Pin.IRQ_FALLING, handler=self.pulse_callback)
-
-        utime.sleep_ms(850)
-        self.temp_timer.init(
-            period=1000, # every second
+        self.start_capture()
+        self.measure_timer.init(
+            period=1000,
             mode=machine.Timer.PERIODIC,
-            callback=self.measure_temps_and_ct
+            callback=self.measure
         )
 
-        utime.sleep_ms(150)
-        self.flow_timer.init(
-            period=1000, 
-            mode=machine.Timer.PERIODIC,
-            callback=self.manage_flow
-        )
-        
     def main_loop(self):
         try:
             offset = round(self.capture_offset_seconds)
@@ -1086,9 +1378,6 @@ class AsyncBtuMeter:
             self.data_hold = False
         self.link.recover(self.heartbeat.uptime_s())
         if self.pending_async_check:
-            # Give pulse callback the chance to cleanly catch its first
-            # timestamp. Slowest ~ 15 Hz / 67 ms
-            utime.sleep_ms(100)
             self.report()
             self.pending_async_check = False
         if (not self.params_answered
