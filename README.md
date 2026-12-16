@@ -34,6 +34,29 @@ In Thonny, click on `Tools/Manage Packages`. Search and load the urequests packa
 - Run the file and answer the prompts in Thonny's shell
 - Add this Pico to the [device registry](https://docs.google.com/spreadsheets/d/1ciNYkqTFreuF7spXqfPVz5j4dWS9rPG2Zydkkh57mLI/edit?pli=1&gid=167548878#gid=167548878)
 
+Or from a terminal, with [mpremote](https://docs.micropython.org/en/latest/reference/mpremote.html)
+and the Pico on USB, `scripts/provision.py` writes the same files from this
+checkout, stamped with its commit. It installs `requests` and `urequests`
+when the firmware lacks them, has the Pico post `new.pico` to prove it can
+reach its API before writing `main.py`, then resets it. The WiFi password
+comes from the `--comms-config` file, else `GW_WIFI_PASSWORD`, else a prompt.
+
+```
+uv run python scripts/provision.py btu primary-btu --link wifi --wifi-name GridWorks --country US --base-url http://192.168.2.200:8000
+uv run python scripts/provision.py tank tank1 --link ethernet --base-url http://192.168.2.200:8000
+uv run python scripts/provision.py btu primary-btu --comms-config comms_config.json
+```
+
+`--comms-config` takes the link, WiFi name and password, `Country` and
+`BaseUrl` from a local `comms_config.json` (the repo root's is git-ignored);
+flags override it. A WiFi Pico needs the site's two-letter country code: it
+sets the channels the radio may use, and a GB or EU router on channel 12
+or 13 is out of reach of MicroPython's worldwide default.
+
+It refuses firmware sources that differ from HEAD unless `--allow-dirty`
+is given (a bench Pico); `--device` picks one of several Picos
+(`mpremote devs` lists them).
+
 ### Testing the code
 - Option 1: 
   - Unplug the Pico from the computer

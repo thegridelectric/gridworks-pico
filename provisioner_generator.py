@@ -328,6 +328,11 @@ elif 'main_revert.py' in os.listdir():
 
     print("The Pico is set up. It is now ready to use.")"""
 
+BOOT_PY = step5.split('bootpy_code = """', 1)[1].split('"""', 1)[0]
+"""The boot.py a provisioned pico runs: it installs a downloaded main
+before main.py starts. Taken from the provisioner text, so every writer
+of boot.py writes this one."""
+
 # ----------------------------------------------------
 # Build the three outputs
 # ----------------------------------------------------
