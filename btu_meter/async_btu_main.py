@@ -255,41 +255,53 @@ def _edge_intervals(ring, state, result):
 
 @rp2.asm_pio()
 def _hall_timestamps():
-    # OSR holds the minimum width in loop passes, X the timebase.
+    # One accepted fall. X counts down once per pass: a microsecond clock.
+    # Y counts the minimum width, loaded from OSR on entry to HIGH and LOW.
+    #
+    #   HIGH -- pin low --> HIGH          width restarts
+    #     |
+    #     | Y expired
+    #     v
+    #   ARMED -- pin high --> ARMED       waiting for the fall
+    #     |
+    #     | pin fell
+    #     v
+    #   LOW -- pin high --> ARMED         bounce; the fall did not hold
+    #     |
+    #     | Y expired
+    #     v
+    #   push X, then HIGH                 the next pulse qualifies again
     pull(block)
     mov(x, invert(null))
-    # Re-arm: the pin must stay high for the minimum width.
-    label("hi_start")
+    label("high")
     mov(y, osr)
-    label("hi")
-    jmp(pin, "hi_y")
-    jmp(x_dec, "hi_start")
-    jmp("hi_start")
-    label("hi_y")
-    jmp(y_dec, "hi_x")
+    label("high_wait")
+    jmp(pin, "high_width")
+    jmp(x_dec, "high")
+    jmp("high")
+    label("high_width")
+    jmp(y_dec, "high_clock")
     jmp("armed")
-    label("hi_x")
-    jmp(x_dec, "hi")
-    jmp("hi")
-    # Armed: wait for the pin to fall.
+    label("high_clock")
+    jmp(x_dec, "high_wait")
+    jmp("high_wait")
     label("armed")
-    jmp(pin, "armed_high")
-    jmp("lo_start")
-    label("armed_high")
+    jmp(pin, "armed_clock")
+    jmp("low")
+    label("armed_clock")
     jmp(x_dec, "armed")[1]
     jmp("armed")
-    # The pin must stay low for the minimum width; a bounce re-arms.
-    label("lo_start")
+    label("low")
     mov(y, osr)
-    label("lo")
+    label("low_wait")
     jmp(pin, "armed")
-    jmp(y_dec, "lo_x")
+    jmp(y_dec, "low_clock")
     mov(isr, x)
     push(noblock)
-    jmp("hi_start")
-    label("lo_x")
-    jmp(x_dec, "lo")
-    jmp("lo")
+    jmp("high")
+    label("low_clock")
+    jmp(x_dec, "low_wait")
+    jmp("low_wait")
 
 
 class HallCapture:
