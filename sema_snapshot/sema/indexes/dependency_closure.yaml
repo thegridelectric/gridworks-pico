@@ -23,6 +23,17 @@ types:
       - spaceheat.name
       types: []
       versionless_types: []
+    '120':
+      enums:
+      - pico.board.variant:000
+      formats:
+      - firmware.commit
+      - mac.address
+      - positive.float
+      - positive.int
+      - spaceheat.name
+      types: []
+      versionless_types: []
   microvolts:
     '100':
       enums: []
@@ -53,6 +64,13 @@ types:
       versionless_types: []
   pico.heartbeat:
     '000':
+      enums:
+      - pico.reset.cause:000
+      formats:
+      - non.negative.int
+      types: []
+      versionless_types: []
+    '001':
       enums:
       - pico.reset.cause:000
       formats:

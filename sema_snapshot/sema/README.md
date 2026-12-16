@@ -1,9 +1,28 @@
 # Sema vocabulary snapshot (GENERATED)
 
+## ⚠ STAGING SNAPSHOT — PLEASE ONLY USE IN DEV
+
+This snapshot contains STAGING vocabulary: mutable words that run on dev
+brokers only. It MUST NOT be used against hybrid or production brokers.
+
+Staging words in this snapshot:
+
+- type async.btu.params:120
+- type pico.heartbeat:001
+
+The seed's `staging.allow` list names the words whose staging versions this
+snapshot may hold. When a word promotes to published, drop it from the list
+and regenerate; the section disappears when the list is empty.
+
 This directory is a **vendored Sema snapshot**: a self-contained, generated
 subset of the Sema vocabulary. **Never hand-edit it.** To change it, edit the
 seed (`../sema_seed_request.yaml`) or the definitions in the sema repo, then
-re-run the repo's `scripts/regen_sema_snapshot.sh`.
+re-run `uv run sema snapshot regen <seed>` in the sema repo. `check_staging.py`
+here is the consumer's CI check, run as `python -P check_staging.py <seed>`
+(`-P` keeps this directory's `types/` package from shadowing the standard
+library): it fails when this snapshot holds a staging word the seed does not
+allow, or when the seed changed since the build. With `--deploy-branch <name>`
+it also fails on that branch whenever this snapshot holds any staging word.
 
 ## What Sema is
 

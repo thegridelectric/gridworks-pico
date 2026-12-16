@@ -17,8 +17,12 @@ class ResetRequestedError(Exception):
 class Mem32:
     def __init__(self):
         self.words = {}
+        self.reads = []
+        """Every address read, in order, so a test can check a register
+        sequence."""
 
     def __getitem__(self, addr):
+        self.reads.append(addr)
         return self.words.get(addr, 0)
 
     def __setitem__(self, addr, value):
@@ -26,6 +30,7 @@ class Mem32:
 
     def power_on(self):
         self.words.clear()
+        self.reads.clear()
 
 
 mem32 = Mem32()
@@ -54,13 +59,9 @@ class Pin:
     IN = 0
     OUT = 1
     PULL_UP = 2
-    IRQ_FALLING = 4
 
     def __init__(self, pin, mode=IN, pull=None):
         self.pin = pin
-
-    def irq(self, trigger=None, handler=None):
-        pass
 
 
 class ADC:

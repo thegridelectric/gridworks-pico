@@ -10,9 +10,10 @@
 
 types:
   async.btu.params:
-    latest_version: '110'
+    latest_version: '120'
     versioning_strategy: literal
     versions:
+      '120': definitions/types/async.btu.params/120.yaml
       '110': definitions/types/async.btu.params/110.yaml
       '100': definitions/types/async.btu.params/100.yaml
   microvolts:
@@ -36,9 +37,10 @@ types:
     versions:
       '100': definitions/types/new.pico/100.yaml
   pico.heartbeat:
-    latest_version: '000'
+    latest_version: '001'
     versioning_strategy: literal
     versions:
+      '001': definitions/types/pico.heartbeat/001.yaml
       '000': definitions/types/pico.heartbeat/000.yaml
   tank.module.params:
     latest_version: '210'
