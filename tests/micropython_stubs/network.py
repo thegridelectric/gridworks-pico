@@ -4,6 +4,9 @@ counted so a test can see it happened."""
 
 STA_IF = 0
 
+country_code = None
+"""What network.country() was last set to."""
+
 associates = True
 failed_associations_ahead = 0
 rebuilds = 0
@@ -14,6 +17,13 @@ def link_is_up():
     """Whether any NIC is connected; urequests refuses a post otherwise,
     as the real stack does."""
     return any(nic.connected for nic in nics)
+
+
+def country(code=None):
+    global country_code
+    if code is None:
+        return country_code
+    country_code = code
 
 
 def set_associates(value):
@@ -39,6 +49,8 @@ class Nic:
         self.is_active = False
         self.connected = False
         self.deactivations = 0
+        self.settings = {}
+        """What config(name=value) set."""
 
     def active(self, on=None):
         if on is None:
@@ -52,15 +64,27 @@ class Nic:
     def isconnected(self):
         return self.connected
 
-    def config(self, key):
+    def config(self, key=None, **settings):
+        if settings:
+            self.settings.update(settings)
+            return None
         if key == "mac":
             return bytes.fromhex("28cdc10f3a20")
         raise ValueError(key)
 
 
 class WLAN(Nic):
+    PM_NONE = 0x10
+    rssi_dbm = -74
+    """What status("rssi") reports; a test may change it."""
+
     def __init__(self, interface=STA_IF):
         super().__init__()
+
+    def status(self, key):
+        if key == "rssi":
+            return self.rssi_dbm
+        raise ValueError(key)
 
     def connect(self, name, password):
         global failed_associations_ahead

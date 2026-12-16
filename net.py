@@ -74,10 +74,15 @@ class Link:
     more after the rebuild ask for a self-reset, held until the uptime
     budget the self-reset count sets has passed."""
 
-    def __init__(self, kind, wifi_name=None, wifi_password=None, self_reset_count=0):
+    def __init__(self, kind, wifi_name=None, wifi_password=None, self_reset_count=0, country=None):
         self.kind = kind
         self.wifi_name = wifi_name
         self.wifi_password = wifi_password
+        self.country = country
+        """The site's two-letter country code, which sets the WiFi channels
+        the radio may use: channels 12 and 13 exist in GB and the EU, not
+        in the US or MicroPython's worldwide default. None keeps that
+        default."""
         self.self_reset_count = self_reset_count
         self.failures = 0
         self.rebuilt = False
@@ -96,6 +101,8 @@ class Link:
         """Up to CONNECT_ATTEMPTS associations, each from active(False):
         the first association after a boot times out on most boots and
         one that starts over from inactive completes."""
+        if self.country:
+            network.country(self.country)
         if self.nic is None:
             self.nic = network.WLAN(network.STA_IF)
         attempt = 0
@@ -103,6 +110,9 @@ class Link:
             attempt += 1
             self.nic.active(False)
             self.nic.active(True)
+            # Mains-powered: the radio's default power saving only costs
+            # latency and dropped frames on a marginal link.
+            self.nic.config(pm=network.WLAN.PM_NONE)
             print("Connecting to wifi...")
             self.nic.connect(self.wifi_name, self.wifi_password)
             start = utime.time()
@@ -141,6 +151,13 @@ class Link:
         if self.nic is None:
             self.nic = network.WLAN(network.STA_IF) if self.kind == "wifi" else network.WIZNET5K()
         return mac_address(self.nic)
+
+    def rssi_dbm(self):
+        """The WiFi link's signal strength in dBm; None on a wired link or
+        with no link up."""
+        if self.kind != "wifi" or not self.is_up():
+            return None
+        return self.nic.status("rssi")
 
     def post_timeout_s(self):
         return POST_TIMEOUT_S if self.kind == "wifi" else None
@@ -322,16 +339,17 @@ class Heartbeat:
 
     def post(self):
         self.due = False
-        return self.http.post_fire_and_forget(
-            f"/{self.actor_node_name}/pico-heartbeat",
-            {
-                "HwUid": self.hw_uid,
-                "UptimeS": self.uptime_s(),
-                "ResetCause": self.reset_cause,
-                "TypeName": "pico.heartbeat",
-                "Version": "000",
-            },
-        )
+        payload = {
+            "HwUid": self.hw_uid,
+            "UptimeS": self.uptime_s(),
+            "ResetCause": self.reset_cause,
+            "TypeName": "pico.heartbeat",
+            "Version": "001",
+        }
+        rssi = self.http.link.rssi_dbm()
+        if rssi is not None:
+            payload["RssiDbm"] = rssi
+        return self.http.post_fire_and_forget(f"/{self.actor_node_name}/pico-heartbeat", payload)
 
     def send_if_due(self):
         """True when a heartbeat went out on this pass."""
