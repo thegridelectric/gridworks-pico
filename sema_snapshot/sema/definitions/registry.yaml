@@ -1,6 +1,6 @@
 metadata:
   registry_version: "1.0"
-  last_updated: "2026-10-14T21:30:00Z"
+  last_updated: "2026-12-16T10:45:00Z"
   maintainer: "gridworks-energy"
 
 formats:
@@ -87,12 +87,25 @@ enums:
 
 types:
   async.btu.params:
-    latest_version: "110"
+    latest_version: "120"
     owner: gridworks-energy
     versioning_strategy: "literal"
     description: "The params handshake between an async-btu pico and its scada: the pico posts its parameters at boot and the scada answers with the values to run with."
 
     versions:
+      "120":
+        schema_url: "https://schemas.electricity.works/types/async.btu.params/120"
+        created: "2026-12-15T20:50:00Z"
+        status: "staging"
+        summary: "- ReadCtVoltage, CtChannelName, AsyncCaptureDeltaCtVoltsX100: remove (120 reads the CT as RMS currents, not a peak voltage) - ReadCt: add - CtFundamentalChannelName, CtPlainChannelName, MainsHz, CtRatio, CtPrimaryTurns, CtBurdenOhms, CtGainX1000, AsyncCaptureDeltaCtMicroAmps: add, present iff ReadCt"
+        direct_dependencies:
+          structural:
+            - "firmware.commit"
+            - "mac.address"
+            - "pico.board.variant:000"
+            - "positive.float"
+            - "positive.int"
+            - "spaceheat.name"
       "110":
         schema_url: "https://schemas.electricity.works/types/async.btu.params/110"
         created: "2026-09-21T19:50:00Z"
@@ -183,12 +196,21 @@ types:
           structural: []
 
   pico.heartbeat:
-    latest_version: "000"
+    latest_version: "001"
     owner: gridworks-energy
     versioning_strategy: "literal"
     description: "A pico's periodic sign of life to its scada: uptime and why it last booted."
 
     versions:
+      "001":
+        schema_url: "https://schemas.electricity.works/types/pico.heartbeat/001"
+        created: "2026-12-16T10:45:00Z"
+        status: "staging"
+        summary: "- RssiDbm: add, optional (the WiFi link's signal strength; absent on a wired link)"
+        direct_dependencies:
+          structural:
+            - "non.negative.int"
+            - "pico.reset.cause:000"
       "000":
         schema_url: "https://schemas.electricity.works/types/pico.heartbeat/000"
         created: "2026-10-14T18:55:00Z"

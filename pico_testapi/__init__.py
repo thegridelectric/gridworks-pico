@@ -2,7 +2,7 @@
 each post validated against the vendored sema snapshot, with behaviour
 that can be scripted to misbehave."""
 
-from pico_testapi.behavior import ApiMode, Behavior
+from pico_testapi.behavior import ApiMode, Behavior, CtSettings
 from pico_testapi.server import PicoApi, Received
 
-__all__ = ["ApiMode", "Behavior", "Received", "PicoApi"]
+__all__ = ["ApiMode", "Behavior", "CtSettings", "Received", "PicoApi"]

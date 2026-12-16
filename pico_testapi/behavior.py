@@ -1,8 +1,9 @@
 """How the test API answers the pico right now."""
 
 from enum import StrEnum
+from typing import Self
 
-from pydantic import BaseModel, ConfigDict, StrictFloat, StrictInt
+from pydantic import BaseModel, ConfigDict, StrictFloat, StrictInt, model_validator
 
 
 class ApiMode(StrEnum):
@@ -13,6 +14,23 @@ class ApiMode(StrEnum):
     Slow = "Slow"
     Drop = "Drop"
     Away = "Away"
+
+
+class CtSettings(BaseModel):
+    """The CT settings a BTU params answer carries when ReadCt is true.
+    Every one is required."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    CtFundamentalChannelName: str
+    CtPlainChannelName: str
+    MainsHz: StrictInt
+    CtRatio: StrictInt
+    """Secondary turns per primary turn: 2000 for a 100 A : 50 mA CT."""
+    CtPrimaryTurns: StrictInt
+    CtBurdenOhms: StrictInt
+    CtGainX1000: StrictInt
+    AsyncCaptureDeltaCtMicroAmps: StrictInt
 
 
 class Behavior(BaseModel):
@@ -31,9 +49,21 @@ class Behavior(BaseModel):
     again and returning to Ok."""
     ReadTemps: bool | None = None
     """Added to every params answer when set; left out when None."""
+    ReadCt: bool | None = None
+    """Added to every BTU params answer when set; left out when None. True
+    answers with the settings in Ct; False leaves every CT setting out of
+    the answer."""
+    Ct: CtSettings | None = None
+    """The CT settings a ReadCt answer carries."""
     ParamsOverrides: dict[str, dict[str, StrictInt | StrictFloat | str | bool]] = {}
     """Per actor node name, the params answer's values that differ from
     the post, as the scada's layout would set them."""
     CodeUpdate: str | None = None
     """Path of a file whose bytes answer `code-update`; None answers the
     JSON body that means no update is pending."""
+
+    @model_validator(mode="after")
+    def read_ct_has_settings(self) -> Self:
+        if self.ReadCt and self.Ct is None:
+            raise ValueError("ReadCt true needs Ct, the settings it answers with")
+        return self
