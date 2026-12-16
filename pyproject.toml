@@ -28,7 +28,7 @@ pythonpath = ["."]
 [tool.ruff]
 # The firmware folders are MicroPython and are not linted here; the
 # vendored snapshot is generated.
-include = ["pico_testapi/**/*.py", "tests/**/*.py"]
+include = ["pico_testapi/**/*.py", "scripts/**/*.py", "tests/**/*.py"]
 exclude = ["sema_snapshot"]
 line-length = 88
 
@@ -36,6 +36,6 @@ line-length = 88
 select = ["B", "E4", "E7", "E9", "F", "I", "N", "W"]
 
 [tool.pyright]
-include = ["pico_testapi", "tests"]
+include = ["pico_testapi", "scripts", "tests"]
 exclude = ["sema_snapshot"]
 pythonVersion = "3.12"
