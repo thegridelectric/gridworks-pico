@@ -196,6 +196,12 @@ elif 'main_revert.py' in os.listdir():
 
     if transport_choice == 'w':
         wifi_or_ethernet = 'wifi'
+        while True:
+            country = input("Two-letter country code of this site (e.g. US, GB): ").strip().upper()
+            if len(country) == 2 and country.isalpha():
+                break
+            print("Please enter a two-letter code such as US or GB.")
+        network.country(country)
         wlan = network.WLAN(network.STA_IF)
         wlan.active(True)
         wlan.disconnect()
@@ -283,6 +289,7 @@ elif 'main_revert.py' in os.listdir():
             "WifiOrEthernet": 'wifi',
             "WifiName": wifi_name,
             "WifiPassword": wifi_pass,
+            "Country": country,
             "PicoBoardVariant": pico_board_variant,
             "BaseUrl": base_url,
         }

@@ -32,6 +32,55 @@ def test_boot_heartbeats_before_the_boot_posts(firmware, live_api):
     assert meter.heartbeat.timer.period == firmware["net"].HEARTBEAT_PERIOD_S * 1000
 
 
+def test_the_site_country_is_set_before_the_wifi_joins(firmware, live_api, pico_fs):
+    comms = json.loads((pico_fs / "comms_config.json").read_text())
+    (pico_fs / "comms_config.json").write_text(json.dumps(comms | {"Country": "GB"}))
+    meter = firmware["async_btu_main"].AsyncBtuMeter()
+    meter.boot()
+    assert sys.modules["network"].country_code == "GB"
+    assert meter.link.is_up()
+
+
+def test_wifi_power_saving_is_off(firmware, live_api):
+    meter = firmware["async_btu_main"].AsyncBtuMeter()
+    meter.boot()
+    network = sys.modules["network"]
+    assert meter.link.nic.settings["pm"] == network.WLAN.PM_NONE
+
+
+def test_without_a_country_the_radio_keeps_its_default(firmware, live_api):
+    meter = firmware["async_btu_main"].AsyncBtuMeter()
+    meter.boot()
+    assert sys.modules["network"].country_code is None
+
+
+def test_a_wifi_heartbeat_carries_the_signal_strength(firmware, live_api):
+    meter = firmware["async_btu_main"].AsyncBtuMeter()
+    meter.boot()
+    beat = live_api.api.posts("pico.heartbeat")[0]
+    assert beat.refused is None
+    assert beat.version == "001"
+    assert beat.payload["RssiDbm"] == -74
+
+
+def test_a_wired_heartbeat_has_no_signal_strength(firmware, live_api, pico_fs):
+    comms = json.loads((pico_fs / "comms_config.json").read_text())
+    (pico_fs / "comms_config.json").write_text(
+        json.dumps(
+            {
+                "WifiOrEthernet": "ethernet",
+                "BaseUrl": comms["BaseUrl"],
+                "PicoBoardVariant": "PicoWiznetEth2040",
+            }
+        )
+    )
+    meter = firmware["async_btu_main"].AsyncBtuMeter()
+    meter.boot()
+    beat = live_api.api.posts("pico.heartbeat")[0]
+    assert beat.refused is None
+    assert "RssiDbm" not in beat.payload
+
+
 def test_params_120_validate_and_a_fresh_pico_is_flow_only(firmware, live_api):
     meter = firmware["async_btu_main"].AsyncBtuMeter()
     meter.boot()

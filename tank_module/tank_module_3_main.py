@@ -78,7 +78,7 @@ class TankModule3:
             app_config = {}
         self.load_app_config(app_config)
         self.reset_cause, self_reset_count = net.read_reset_cause()
-        self.link = net.Link(self.wifi_or_ethernet, self.wifi_name, self.wifi_password, self_reset_count)
+        self.link = net.Link(self.wifi_or_ethernet, self.wifi_name, self.wifi_password, self_reset_count, country=self.country)
         self.http = net.HttpClient(self.base_url, self.link)
         self.heartbeat = net.Heartbeat(self.http, self.actor_node_name, self.hw_uid, self.reset_cause)
 
@@ -125,6 +125,9 @@ class TankModule3:
         self.pico_board_variant = self.determine_pico_board_variant(comms_config.get("PicoBoardVariant"))
         self.wifi_name = comms_config.get("WifiName", None)
         self.wifi_password = comms_config.get("WifiPassword", None)
+        # Absent on a pico provisioned before the field: the radio keeps
+        # MicroPython's worldwide channels.
+        self.country = comms_config.get("Country")
         self.base_url = comms_config.get("BaseUrl")
         if self.wifi_or_ethernet=='wifi':
             if self.wifi_name is None:
