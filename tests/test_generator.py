@@ -2,8 +2,11 @@
 sources and stamps the commit."""
 
 import re
+import subprocess
 import sys
 from pathlib import Path
+
+import pytest
 
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
@@ -56,3 +59,41 @@ def test_every_output_compiles_and_the_provisioner_writes_the_sources_back():
     assert any(
         isinstance(c, str) and c.strip() == sources["net.py"].strip() for c in written
     )
+
+
+def _git(*args: str) -> str:
+    return subprocess.run(
+        ["git", *args], cwd=REPO, capture_output=True, text=True, check=True
+    ).stdout.strip()
+
+
+def test_the_committed_outputs_are_built_from_the_committed_sources():
+    """Each output is stamped with the commit it was built from. When that
+    is the last commit to change a source, the outputs must be exactly what
+    the generator builds from those sources. When a later commit changed a
+    source, it must be HEAD: the commit regenerating the outputs comes
+    next, and no other commit goes between."""
+    outputs = ["provisioner.py", *gen.OUTPUTS.values()]
+    if _git("status", "--porcelain", "--", *gen.FIRMWARE_SOURCES, *outputs):
+        pytest.skip("firmware sources or outputs have uncommitted edits")
+    match = re.search(
+        r'^FIRMWARE_COMMIT = "([0-9a-f]{40})"$',
+        (REPO / "btu_meter/async_btu_main_no_net.py").read_text(),
+        flags=re.M,
+    )
+    assert match, "the outputs carry no FIRMWARE_COMMIT stamp"
+    stamp = match.group(1)
+    last_source_change = _git("log", "-1", "--format=%H", "--", *gen.FIRMWARE_SOURCES)
+    if stamp != last_source_change:
+        assert last_source_change == _git("rev-parse", "HEAD"), (
+            f"the outputs are stamped {stamp[:7]} but the sources last changed at "
+            f"{last_source_change[:7]}: run `python provisioner_generator.py` and "
+            "commit its outputs"
+        )
+        return
+    sources = {path: (REPO / path).read_text() for path in gen.FIRMWARE_SOURCES}
+    built = gen.build(stamp, sources)
+    for path in outputs:
+        assert (REPO / path).read_text() == built[path], (
+            f"{path} differs from what the generator builds from {stamp[:7]}"
+        )
