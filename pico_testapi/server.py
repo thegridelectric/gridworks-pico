@@ -8,8 +8,9 @@ from pathlib import Path
 from typing import NamedTuple
 
 from aiohttp import web
+from pydantic import ValidationError
 
-from pico_testapi.behavior import ApiMode, Behavior
+from pico_testapi.behavior import ApiMode, Behavior, CtSettings
 from sema_snapshot.sema.base import SemaType, snake_to_pascal
 from sema_snapshot.sema.codec import SemaCodec
 from sema_snapshot.sema.enums.gw_str_enum import SemaEnum
@@ -60,7 +61,10 @@ class PicoApi:
     # -- behaviour -----------------------------------------------------
 
     async def set_behavior(self, request: web.Request) -> web.Response:
-        self.behavior = Behavior.model_validate(await request.json())
+        try:
+            self.behavior = Behavior.model_validate(await request.json())
+        except ValidationError as e:
+            return web.Response(status=400, text=str(e))
         if self.behavior.Mode is ApiMode.Away:
             self.away_until_s = time.time() + self.behavior.AwayS
         return web.json_response(self.behavior.model_dump(mode="json"))
@@ -108,6 +112,8 @@ class PicoApi:
             answer = {**decoded, **self.behavior.ParamsOverrides.get(actor or "", {})}
             if self.behavior.ReadTemps is not None:
                 answer["ReadTemps"] = self.behavior.ReadTemps
+            if route == "async-btu-params":
+                self.answer_ct(answer)
             period = int(answer["CapturePeriodS"])
             answer["CaptureOffsetS"] = round(period - (time.time() % period), 1)
             return self.record(actor, route, payload, web.json_response(answer))
@@ -119,6 +125,16 @@ class PicoApi:
             body = Path(self.behavior.CodeUpdate).read_bytes()
             return self.record(actor, route, payload, web.Response(body=body))
         return self.record(actor, route, payload, web.Response())
+
+    def answer_ct(self, answer: dict) -> None:
+        """Set the BTU params answer's CT as the behaviour says."""
+        if self.behavior.ReadCt is None:
+            return
+        for key in CtSettings.model_fields:
+            answer.pop(key, None)
+        answer["ReadCt"] = self.behavior.ReadCt
+        if self.behavior.ReadCt and self.behavior.Ct is not None:
+            answer.update(self.behavior.Ct.model_dump())
 
     def validate(self, payload: dict) -> dict:
         """The post's PascalCase dict, validated through the codec against

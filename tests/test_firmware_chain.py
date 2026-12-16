@@ -8,7 +8,7 @@ import sys
 
 import pytest
 
-from pico_testapi import ApiMode, Behavior
+from pico_testapi import ApiMode, Behavior, CtSettings
 from tests.conftest import reboot
 
 
@@ -32,18 +32,21 @@ def test_boot_heartbeats_before_the_boot_posts(firmware, live_api):
     assert meter.heartbeat.timer.period == firmware["net"].HEARTBEAT_PERIOD_S * 1000
 
 
-def test_params_110_validate_and_a_fresh_pico_is_flow_only(firmware, live_api):
+def test_params_120_validate_and_a_fresh_pico_is_flow_only(firmware, live_api):
     meter = firmware["async_btu_main"].AsyncBtuMeter()
     meter.boot()
     params = live_api.api.posts("async.btu.params")[0]
     assert params.refused is None
-    assert params.version == "110"
+    assert params.version == "120"
     assert params.payload["ReadTemps"] is False
+    assert params.payload["ReadCt"] is False
     assert "HotChannelName" not in params.payload
+    assert "MainsHz" not in params.payload
     assert params.payload["MacAddress"] == "28:cd:c1:0f:3a:20"
     assert params.payload["FirmwareCommit"] == "unstamped"
     assert meter.hot is None and meter.cold is None
-    meter.measure_temps_and_ct(None)
+    assert meter.adc is None, "a flow-only meter does not start the ADC"
+    meter.measure(None)
     assert meter.hot is None, "a flow-only meter does not read its thermistors"
 
 
@@ -80,6 +83,41 @@ def test_a_late_params_answer_turning_temps_on_is_saved_then_resets(
     assert meter.read_temps is True
     params = meter.current_async_btu_params()
     assert params["HotChannelName"] == "hp-lwt" and params["ThermistorBeta"] == 3977
+
+
+def test_a_params_answer_turns_the_ct_on_then_off(firmware, live_api, pico_fs):
+    machine = sys.modules["machine"]
+    meter = firmware["async_btu_main"].AsyncBtuMeter()
+    meter.boot()
+    ct = CtSettings(
+        CtFundamentalChannelName="primary-pump-fundamental",
+        CtPlainChannelName="primary-pump-plain",
+        MainsHz=50,
+        CtRatio=2000,
+        CtPrimaryTurns=1,
+        CtBurdenOhms=470,
+        CtGainX1000=1000,
+        AsyncCaptureDeltaCtMicroAmps=20000,
+    )
+    live_api.api.behavior = Behavior(ReadCt=True, Ct=ct)
+    with pytest.raises(machine.ResetRequestedError):
+        meter.update_app_config(late=True)
+    saved = json.loads((pico_fs / "app_config.json").read_text())
+    assert saved["ReadCt"] is True and saved["MainsHz"] == 50
+
+    meter = reboot(firmware)["async_btu_main"].AsyncBtuMeter()
+    assert meter.read_ct is True
+    params = meter.current_async_btu_params()
+    assert {k: params[k] for k in CtSettings.model_fields} == ct.model_dump()
+
+    live_api.api.behavior = Behavior(ReadCt=False)
+    with pytest.raises(machine.ResetRequestedError):
+        meter.update_app_config(late=True)
+    saved = json.loads((pico_fs / "app_config.json").read_text())
+    assert saved["ReadCt"] is False
+    assert not set(CtSettings.model_fields) & set(saved), (
+        "turning the CT off clears its settings"
+    )
 
 
 def test_two_failures_rebuild_two_more_reset(firmware, live_api):

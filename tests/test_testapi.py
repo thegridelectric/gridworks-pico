@@ -8,7 +8,7 @@ import pytest
 from aiohttp import ClientConnectionError
 from aiohttp.test_utils import TestClient, TestServer
 
-from pico_testapi import ApiMode, Behavior, PicoApi
+from pico_testapi import ApiMode, Behavior, CtSettings, PicoApi
 from pico_testapi.server import NO_CODE_UPDATE
 
 SAMPLES = Path(__file__).parent.parent / "sema_snapshot" / "sema" / "samples"
@@ -64,6 +64,49 @@ async def test_params_answer_says_read_temps_either_way(
             "/primary-btu/async-btu-params", json=sample("async.btu.params.110")
         )
         assert (await r.json())["ReadTemps"] is read_temps
+
+
+BENCH_CT = CtSettings(
+    CtFundamentalChannelName="primary-pump-fundamental",
+    CtPlainChannelName="primary-pump-plain",
+    MainsHz=50,
+    CtRatio=2000,
+    CtPrimaryTurns=1,
+    CtBurdenOhms=470,
+    CtGainX1000=1000,
+    AsyncCaptureDeltaCtMicroAmps=20000,
+)
+
+
+async def test_params_answer_turns_the_ct_on_with_its_settings(
+    api: PicoApi, client: TestClient
+):
+    api.behavior = Behavior(ReadCt=True, Ct=BENCH_CT)
+    r = await client.post(
+        "/primary-btu/async-btu-params", json=sample("async.btu.params.120")
+    )
+    answer = await r.json()
+    assert answer["ReadCt"] is True
+    assert {k: answer[k] for k in CtSettings.model_fields} == BENCH_CT.model_dump()
+    api.validate(answer)
+
+
+async def test_params_answer_turning_the_ct_off_leaves_its_settings_out(
+    api: PicoApi, client: TestClient
+):
+    api.behavior = Behavior(ReadCt=False)
+    r = await client.post(
+        "/primary-btu/async-btu-params", json=sample("async.btu.params.120")
+    )
+    answer = await r.json()
+    assert answer["ReadCt"] is False
+    assert not set(CtSettings.model_fields) & set(answer)
+    api.validate(answer)
+
+
+async def test_read_ct_without_settings_is_refused(client: TestClient):
+    r = await client.post("/_behavior", json={"ReadCt": True})
+    assert r.status == 400
 
 
 async def test_tank_params_at_both_versions(client: TestClient):

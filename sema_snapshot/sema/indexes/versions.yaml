@@ -4,9 +4,14 @@
 
 types:
   async.btu.params:
-    latest_version: "110"
+    latest_version: "120"
     versioning_strategy: "literal"
     versions:
+      "120":
+        summary: >
+          - ReadCtVoltage, CtChannelName, AsyncCaptureDeltaCtVoltsX100: remove (120 reads the CT as RMS currents, not a peak voltage)
+          - ReadCt: add
+          - CtFundamentalChannelName, CtPlainChannelName, MainsHz, CtRatio, CtPrimaryTurns, CtBurdenOhms, CtGainX1000, AsyncCaptureDeltaCtMicroAmps: add, present iff ReadCt
       "110":
         summary: >
           - FirmwareCommit: add
@@ -47,9 +52,11 @@ types:
         summary: "Registered from the shipped pico wire shape, version 100."
 
   pico.heartbeat:
-    latest_version: "000"
+    latest_version: "001"
     versioning_strategy: "literal"
     versions:
+      "001":
+        summary: "- RssiDbm: add, optional (the WiFi link's signal strength; absent on a wired link)"
       "000":
         summary: "Initial Sema version."
 

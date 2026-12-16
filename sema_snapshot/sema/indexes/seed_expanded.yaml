@@ -1,10 +1,11 @@
 metadata:
   generated_from: indexes/public_registry.yaml
-  generated_at: '2026-10-14T21:33:50Z'
+  generated_at: '2026-12-16T10:47:13Z'
   note: Transitive closure of initial_targets
 initial_targets:
 - async.btu.params:100
 - async.btu.params:110
+- async.btu.params:120
 - tank.module.params:200
 - tank.module.params:210
 - multichannel.snapshot:000
@@ -12,6 +13,7 @@ initial_targets:
 - new.code:100
 - new.pico:100
 - pico.heartbeat:000
+- pico.heartbeat:001
 worklist:
   formats:
     firmware.commit:
@@ -42,6 +44,8 @@ worklist:
         path: definitions/types/async.btu.params/100.yaml
       '110':
         path: definitions/types/async.btu.params/110.yaml
+      '120':
+        path: definitions/types/async.btu.params/120.yaml
     microvolts:
       '100':
         path: definitions/types/microvolts/100.yaml
@@ -57,6 +61,8 @@ worklist:
     pico.heartbeat:
       '000':
         path: definitions/types/pico.heartbeat/000.yaml
+      '001':
+        path: definitions/types/pico.heartbeat/001.yaml
     tank.module.params:
       '200':
         path: definitions/types/tank.module.params/200.yaml
