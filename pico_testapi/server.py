@@ -121,7 +121,10 @@ class PicoApi:
             answer["CaptureOffsetS"] = round(period - (time.time() % period), 1)
             return self.record(actor, route, payload, web.json_response(answer))
         if route == "code-update":
-            if self.behavior.CodeUpdate is None:
+            if (
+                self.behavior.CodeUpdate is None
+                or actor not in self.behavior.CodeUpdateActors
+            ):
                 return self.record(
                     actor, route, payload, web.json_response(NO_CODE_UPDATE)
                 )
