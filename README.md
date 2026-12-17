@@ -75,6 +75,17 @@ Unplug the USB and plug it back in. Within ten seconds the API's log
 shows the pico's `pico.heartbeat`, then its params post, then readings.
 `mpremote connect auto` opens the pico's REPL to watch its own prints.
 
+### Updating a pico already in a house
+
+A transition path: field firmware updates go away before
+the fleet scales, and the scada answers the pico's `code-update` post
+with a 404 because it will never serve one. Until then the
+[starter-scripts](https://github.com/thegridelectric/starter-scripts)
+API answers that post in the scada's place; its README, under "Updating
+a pico's firmware in the field", is the procedure. On the pico side the
+firmware writes the answer to `main_update.py` and resets, and `boot.py`
+renames it to `main.py`, keeping `main_previous.py` for a revert.
+
 ## The test API
 
 The firmware is tested on the bench against `pico_testapi`, a small HTTP
