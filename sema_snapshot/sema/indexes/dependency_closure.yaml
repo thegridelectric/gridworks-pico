@@ -29,6 +29,7 @@ types:
       formats:
       - firmware.commit
       - mac.address
+      - pascal.case
       - positive.float
       - positive.int
       - spaceheat.name

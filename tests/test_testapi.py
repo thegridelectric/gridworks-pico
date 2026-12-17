@@ -69,6 +69,7 @@ async def test_params_answer_says_read_temps_either_way(
 BENCH_CT = CtSettings(
     CtFundamentalChannelName="primary-pump-fundamental",
     CtPlainChannelName="primary-pump-plain",
+    CtDeviceType="YhdcSct013100",
     MainsHz=50,
     CtRatio=2000,
     CtPrimaryTurns=1,
