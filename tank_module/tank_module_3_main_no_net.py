@@ -395,7 +395,7 @@ ADC2_PIN = 28
 
 # Other constants
 PARAMS_RETRY_S = 30
-FIRMWARE_COMMIT = "ec3fc0283f5dae8fd8451af963d009a90d320819"
+FIRMWARE_COMMIT = "9e1b658f02f00b43dd656f2402399712cc100d49"
 """Stamped by provisioner_generator.py with the commit the build is generated from."""
 ADC_REF_UV = 3_300_000
 
