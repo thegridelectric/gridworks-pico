@@ -1,6 +1,6 @@
 metadata:
   generated_from: indexes/public_registry.yaml
-  generated_at: '2026-12-16T10:47:13Z'
+  generated_at: '2026-12-17T10:08:53Z'
   note: Transitive closure of initial_targets
 initial_targets:
 - async.btu.params:100
@@ -22,6 +22,8 @@ worklist:
       path: definitions/formats/mac.address.yaml
     non.negative.int:
       path: definitions/formats/non.negative.int.yaml
+    pascal.case:
+      path: definitions/formats/pascal.case.yaml
     positive.float:
       path: definitions/formats/positive.float.yaml
     positive.int:

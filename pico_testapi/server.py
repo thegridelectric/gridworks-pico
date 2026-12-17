@@ -16,6 +16,8 @@ from sema_snapshot.sema.codec import SemaCodec
 from sema_snapshot.sema.enums.gw_str_enum import SemaEnum
 
 PARAMS_ROUTES = ("async-btu-params", "tank-module-params")
+FLOW_KEYS = ("FlowChannelName", "SendHz", "GallonsPerPulse", "AsyncCaptureDeltaGpmX100")
+"""The BTU params fields present iff ReadFlow."""
 PICO_ROUTES = (
     "pico-heartbeat",
     "multichannel-snapshot",
@@ -113,6 +115,7 @@ class PicoApi:
             if self.behavior.ReadTemps is not None:
                 answer["ReadTemps"] = self.behavior.ReadTemps
             if route == "async-btu-params":
+                self.answer_flow(answer)
                 self.answer_ct(answer)
             period = int(answer["CapturePeriodS"])
             answer["CaptureOffsetS"] = round(period - (time.time() % period), 1)
@@ -125,6 +128,15 @@ class PicoApi:
             body = Path(self.behavior.CodeUpdate).read_bytes()
             return self.record(actor, route, payload, web.Response(body=body))
         return self.record(actor, route, payload, web.Response())
+
+    def answer_flow(self, answer: dict) -> None:
+        """Set the BTU params answer's ReadFlow as the behaviour says."""
+        if self.behavior.ReadFlow is None:
+            return
+        answer["ReadFlow"] = self.behavior.ReadFlow
+        if not self.behavior.ReadFlow:
+            for key in FLOW_KEYS:
+                answer.pop(key, None)
 
     def answer_ct(self, answer: dict) -> None:
         """Set the BTU params answer's CT as the behaviour says."""

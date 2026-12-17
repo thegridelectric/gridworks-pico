@@ -81,22 +81,123 @@ def test_a_wired_heartbeat_has_no_signal_strength(firmware, live_api, pico_fs):
     assert "RssiDbm" not in beat.payload
 
 
-def test_params_120_validate_and_a_fresh_pico_is_flow_only(firmware, live_api):
+def test_params_120_validate_and_a_fresh_pico_reads_nothing(firmware, live_api):
     meter = firmware["async_btu_main"].AsyncBtuMeter()
     meter.boot()
     params = live_api.api.posts("async.btu.params")[0]
     assert params.refused is None
     assert params.version == "120"
+    assert params.payload["ReadFlow"] is False
     assert params.payload["ReadTemps"] is False
     assert params.payload["ReadCt"] is False
+    assert "FlowChannelName" not in params.payload
     assert "HotChannelName" not in params.payload
     assert "MainsHz" not in params.payload
     assert params.payload["MacAddress"] == "28:cd:c1:0f:3a:20"
     assert params.payload["FirmwareCommit"] == "unstamped"
-    assert meter.hot is None and meter.cold is None
-    assert meter.adc is None, "a flow-only meter does not start the ADC"
+    assert meter.hall is None, (
+        "a pico with no flow meter does not start the hall capture"
+    )
+    assert meter.adc is None, "a pico with no thermistors or CT does not start the ADC"
     meter.measure(None)
-    assert meter.hot is None, "a flow-only meter does not read its thermistors"
+    assert meter.gpm is None and meter.hot is None and meter.cold is None
+
+
+LEGACY_CONFIG = {
+    "ActorNodeName": "primary-btu",
+    "FlowChannelName": "primary-flow",
+    "SendHz": False,
+    "GallonsPerPulse": 0.0009,
+    "AsyncCaptureDeltaGpmX100": 10,
+    "CapturePeriodS": 60,
+    "ReadTemps": True,
+    "ReadCt": False,
+}
+"""An app_config.json saved by firmware from before ReadFlow: the flow
+channel is named and there is no flag. This one also says ReadTemps with
+no thermistor names, the state the first Pico2 bench run left behind."""
+
+FLOW_CONFIG = {
+    **LEGACY_CONFIG,
+    "ReadFlow": True,
+    "ReadTemps": False,
+}
+"""A saved config for a pico with a flow meter and nothing else."""
+
+
+def test_a_config_saved_before_read_flow_boots_flow_off_and_takes_the_answer(
+    firmware, live_api, pico_fs
+):
+    (pico_fs / "app_config.json").write_text(json.dumps(LEGACY_CONFIG))
+    meter = reboot(firmware)["async_btu_main"].AsyncBtuMeter()
+    assert meter.read_flow is False, "no ReadFlow in the saved config means flow off"
+    assert meter.read_temps is False, (
+        "ReadTemps without names leaves the thermistors off"
+    )
+    live_api.api.behavior = Behavior(
+        ReadFlow=True,
+        ParamsOverrides={
+            "primary-btu": {
+                "FlowChannelName": "primary-flow",
+                "SendHz": False,
+                "GallonsPerPulse": 0.0009,
+                "AsyncCaptureDeltaGpmX100": 10,
+            }
+        },
+    )
+    meter.boot()
+    params = live_api.api.posts("async.btu.params")[0]
+    assert params.refused is None
+    assert (
+        params.payload["ReadFlow"] is False and "FlowChannelName" not in params.payload
+    )
+    assert "HotChannelName" not in params.payload
+    assert meter.read_flow is True, "the answer at boot turns flow on without a reset"
+    assert meter.hall is not None
+    saved = json.loads((pico_fs / "app_config.json").read_text())
+    assert saved["ReadFlow"] is True and saved["FlowChannelName"] == "primary-flow"
+    meter.measure(None)
+    meter.last_sync_report_s = 0
+    meter.report()
+    snapshot = live_api.api.posts("multichannel.snapshot")[-1]
+    assert snapshot.refused is None
+    assert snapshot.payload["ChannelNameList"] == ["primary-flow"], (
+        "the wire form names only the flow channel; no null thermistor names"
+    )
+
+
+def test_a_remote_ct_reads_neither_flow_nor_temps(firmware, live_api, pico_fs):
+    machine = sys.modules["machine"]
+    meter = firmware["async_btu_main"].AsyncBtuMeter()
+    meter.boot()
+    ct = CtSettings(
+        CtFundamentalChannelName="dist-pump-fundamental",
+        CtPlainChannelName="dist-pump-plain",
+        CtDeviceType="YhdcSct006",
+        MainsHz=60,
+        CtRatio=800,
+        CtPrimaryTurns=1,
+        CtBurdenOhms=470,
+        CtGainX1000=1000,
+        AsyncCaptureDeltaCtMicroAmps=20000,
+    )
+    live_api.api.behavior = Behavior(ReadFlow=False, ReadCt=True, Ct=ct)
+    with pytest.raises(machine.ResetRequestedError):
+        meter.update_app_config(late=True)
+    saved = json.loads((pico_fs / "app_config.json").read_text())
+    assert saved["ReadFlow"] is False and "FlowChannelName" not in saved
+    assert saved["ReadCt"] is True and saved["CtDeviceType"] == "YhdcSct006"
+
+    meter = reboot(firmware)["async_btu_main"].AsyncBtuMeter()
+    assert meter.read_flow is False and meter.read_ct is True
+    meter.boot()
+    assert meter.hall is None and meter.adc is not None
+    params = live_api.api.posts("async.btu.params")[-1]
+    assert params.refused is None
+    assert (
+        params.payload["ReadFlow"] is False and "GallonsPerPulse" not in params.payload
+    )
+    assert params.payload["CtDeviceType"] == "YhdcSct006"
 
 
 def test_a_late_params_answer_turning_temps_on_is_saved_then_resets(
@@ -134,6 +235,22 @@ def test_a_late_params_answer_turning_temps_on_is_saved_then_resets(
     assert params["HotChannelName"] == "hp-lwt" and params["ThermistorBeta"] == 3977
 
 
+def test_read_temps_without_channel_names_leaves_temps_off(firmware, live_api, pico_fs):
+    """An answer that says ReadTemps but names no thermistor channel would
+    put readings under null names; the meter stays flow-only instead."""
+    machine = sys.modules["machine"]
+    meter = firmware["async_btu_main"].AsyncBtuMeter()
+    meter.boot()
+    live_api.api.behavior = Behavior(ReadTemps=True)
+    with pytest.raises(machine.ResetRequestedError):
+        meter.update_app_config(late=True)
+    meter = reboot(firmware)["async_btu_main"].AsyncBtuMeter()
+    assert meter.read_temps is False
+    assert meter.hot_channel_name is None and meter.cold_channel_name is None
+    meter.measure(None)
+    assert meter.hot is None and meter.cold is None
+
+
 def test_a_params_answer_turns_the_ct_on_then_off(firmware, live_api, pico_fs):
     machine = sys.modules["machine"]
     meter = firmware["async_btu_main"].AsyncBtuMeter()
@@ -141,6 +258,7 @@ def test_a_params_answer_turns_the_ct_on_then_off(firmware, live_api, pico_fs):
     ct = CtSettings(
         CtFundamentalChannelName="primary-pump-fundamental",
         CtPlainChannelName="primary-pump-plain",
+        CtDeviceType="YhdcSct013100",
         MainsHz=50,
         CtRatio=2000,
         CtPrimaryTurns=1,
@@ -297,8 +415,9 @@ def test_tank_module_sync_timer_starts_on_the_offset(firmware, live_api):
     assert live_api.api.posts("microvolts")[-1].refused is None
 
 
-def test_a_failed_data_post_waits_for_the_next_heartbeat(firmware, live_api):
-    meter = firmware["async_btu_main"].AsyncBtuMeter()
+def test_a_failed_data_post_waits_for_the_next_heartbeat(firmware, live_api, pico_fs):
+    (pico_fs / "app_config.json").write_text(json.dumps(FLOW_CONFIG))
+    meter = reboot(firmware)["async_btu_main"].AsyncBtuMeter()
     meter.boot()
     live_api.api.behavior = Behavior(Mode=ApiMode.NotFound)
     meter.gpm = 1.0

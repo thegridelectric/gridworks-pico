@@ -35,6 +35,9 @@ formats:
     used_by:
     - pico.heartbeat:000
     - pico.heartbeat:001
+  pascal.case:
+    used_by:
+    - async.btu.params:120
   positive.float:
     used_by:
     - async.btu.params:100

@@ -1,6 +1,6 @@
 metadata:
   registry_version: "1.0"
-  last_updated: "2026-12-16T10:45:00Z"
+  last_updated: "2026-12-17T09:00:00Z"
   maintainer: "gridworks-energy"
 
 formats:
@@ -24,6 +24,13 @@ formats:
     created: "2024-09-02T15:00:00Z"
     status: "published"
     description: "Non-negative integer with non-coercive serialized validation"
+
+  pascal.case:
+    owner: gridworks-energy
+    schema_url: "https://schemas.electricity.works/formats/pascal.case"
+    created: "2026-05-05T11:40:39Z"
+    status: "published"
+    description: "PascalCase identifier composed of ASCII alphanumeric characters"
 
   positive.float:
     owner: gridworks-energy
@@ -97,11 +104,12 @@ types:
         schema_url: "https://schemas.electricity.works/types/async.btu.params/120"
         created: "2026-12-15T20:50:00Z"
         status: "staging"
-        summary: "- ReadCtVoltage, CtChannelName, AsyncCaptureDeltaCtVoltsX100: remove (120 reads the CT as RMS currents, not a peak voltage) - ReadCt: add - CtFundamentalChannelName, CtPlainChannelName, MainsHz, CtRatio, CtPrimaryTurns, CtBurdenOhms, CtGainX1000, AsyncCaptureDeltaCtMicroAmps: add, present iff ReadCt"
+        summary: "- ReadCtVoltage, CtChannelName, AsyncCaptureDeltaCtVoltsX100: remove (120 reads the CT as RMS currents, not a peak voltage) - ReadCt: add - CtFundamentalChannelName, CtPlainChannelName, CtDeviceType, MainsHz, CtRatio, CtPrimaryTurns, CtBurdenOhms, CtGainX1000, AsyncCaptureDeltaCtMicroAmps: add, present iff ReadCt - ReadFlow: add, true (a 110 pico always has a flow meter) - FlowChannelName, SendHz, GallonsPerPulse, AsyncCaptureDeltaGpmX100: now optional, present iff ReadFlow"
         direct_dependencies:
           structural:
             - "firmware.commit"
             - "mac.address"
+            - "pascal.case"
             - "pico.board.variant:000"
             - "positive.float"
             - "positive.int"

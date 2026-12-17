@@ -24,6 +24,8 @@ class CtSettings(BaseModel):
 
     CtFundamentalChannelName: str
     CtPlainChannelName: str
+    CtDeviceType: str
+    """The CT clamped on, a gw1.device.type value such as YhdcSct006."""
     MainsHz: StrictInt
     CtRatio: StrictInt
     """Secondary turns per primary turn: 2000 for a 100 A : 50 mA CT."""
@@ -47,6 +49,10 @@ class Behavior(BaseModel):
     AwayS: StrictFloat = 30.0
     """How long an Away server refuses connections before listening
     again and returning to Ok."""
+    ReadFlow: bool | None = None
+    """Added to every BTU params answer when set; left out when None. False
+    leaves every flow setting out of the answer; True keeps the post's (or
+    ParamsOverrides')."""
     ReadTemps: bool | None = None
     """Added to every params answer when set; left out when None."""
     ReadCt: bool | None = None

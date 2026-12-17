@@ -68,6 +68,7 @@ formats:
   firmware.commit: definitions/formats/firmware.commit.yaml
   mac.address: definitions/formats/mac.address.yaml
   non.negative.int: definitions/formats/non.negative.int.yaml
+  pascal.case: definitions/formats/pascal.case.yaml
   positive.float: definitions/formats/positive.float.yaml
   positive.int: definitions/formats/positive.int.yaml
   spaceheat.name: definitions/formats/spaceheat.name.yaml
