@@ -4,42 +4,52 @@ GridWorks micropython code for sensors/actuators running on some variant of the 
 
 ## Configuring a new Pico
 
-### 1. Loading Micropython and packages
+### Do this once, on the laptop
 
-**Load Micropython**
-In all cases, we use the `Thonny` IDE to do the 
-- **Wiznet W5500-EVB-Pico2** (built on RP2350)
-  - Follow instructions at [firmware/W5500-EVB-Pico2/README.md](firmware/W5500-EVB-Pico2/README.md)
-- **Wiznet W5500-EVB-Pico** 
-  - Press and hold the bootsel button (**closest to edge of board**)
-  - Plug in the Pico to a computer and open Thonny
-  - Click the bottom right menu bar, and click "Install Micropython..."
-  - Keep MicroPython family as `RP2`
-  - From `variant` select `Wiznet *  W5500-EVB-Pico` (bottom of the list)
-  - Click Install
-- **Wifi Pico** 
-  - Plug in the Pico to a computer and open Thonny
-  - Select from the Thonny dropdown menus: "Raspberry Pi - Pico W / Pico WH"
+Picos are provisioned from a terminal with `mpremote`. Thonny is no longer
+part of the process. On a Mac, once:
 
+1. `uv`, if `uv --version` fails: `brew install uv`.
+2. From this checkout: `uv sync --all-groups`.
+3. `mpremote` on your PATH, which `uv sync` does not provide:
+   `which mpremote || uv tool install mpremote`, then `mpremote version`.
+4. For a W5500-EVB-Pico2 only: `brew install picotool`.
 
+### 1. Loading MicroPython
 
+Skip this when the pico already runs MicroPython:
+`mpremote connect auto exec "import os; print(os.uname().machine)"` prints
+the board, and fails on a bare one.
 
-**Add urequests** 
-In Thonny, click on `Tools/Manage Packages`. Search and load the urequests package
+- **Wiznet W5500-EVB-Pico2** (RP2350): follow
+  [firmware/W5500-EVB-Pico2/README.md](firmware/W5500-EVB-Pico2/README.md).
+  It is this repo's own build; the images on micropython.org have no
+  Ethernet driver for this board.
+- **Wiznet W5500-EVB-Pico** (RP2040): hold BOOTSEL (the button nearest the
+  board edge) while plugging in the USB. A drive named `RPI-RP2` appears;
+  copy the latest `.uf2` from
+  <https://micropython.org/download/W5500_EVB_PICO/> onto it. The drive
+  disappears and the board reboots into MicroPython.
+- **Pico W** (RP2040): the same, with the `.uf2` from
+  <https://micropython.org/download/RPI_PICO_W/>.
 
+Check the banner names the board: `W5500-EVB-Pico2 with RP2350`,
+`W5500-EVB-Pico with RP2040` or `Raspberry Pi Pico W with RP2040`. A Pico
+or Pico 2 image boots on a Wiznet board, since the chip is the same, and
+fails at the first network call because it has no `WIZNET5K`.
+
+The provisioner installs `requests` and `urequests` itself.
 
 ### 2. Loading GridWorks firmware
-- Create a new file
-- Copy and paste the content of the provided `provisioner.py` in that new file
-- Run the file and answer the prompts in Thonny's shell
-- Add this Pico to the [device registry](https://docs.google.com/spreadsheets/d/1ciNYkqTFreuF7spXqfPVz5j4dWS9rPG2Zydkkh57mLI/edit?pli=1&gid=167548878#gid=167548878)
 
-Or from a terminal, with [mpremote](https://docs.micropython.org/en/latest/reference/mpremote.html)
-and the Pico on USB, `scripts/provision.py` writes the same files from this
-checkout, stamped with its commit. It installs `requests` and `urequests`
-when the firmware lacks them, has the Pico post `new.pico` to prove it can
-reach its API before writing `main.py`, then resets it. The WiFi password
-comes from the `--comms-config` file, else `GW_WIFI_PASSWORD`, else a prompt.
+Needs: the pico on a USB data cable, its Ethernet cable in (a wired pico),
+and the API it will post to already running at the `--base-url`.
+`scripts/provision.py` writes the firmware files from this checkout
+(boot.py, comms_config.json, app_config.json, net.py, main.py), stamped
+with the checkout's commit. It has the pico post `new.pico` to the API to
+prove it can reach it before writing `main.py`, then resets it. The WiFi
+password comes from the `--comms-config` file, else `GW_WIFI_PASSWORD`,
+else a prompt.
 
 ```
 uv run python scripts/provision.py btu primary-btu --link wifi --wifi-name GridWorks --country US --base-url http://192.168.2.200:8000
@@ -57,16 +67,13 @@ It refuses firmware sources that differ from HEAD unless `--allow-dirty`
 is given (a bench Pico); `--device` picks one of several Picos
 (`mpremote devs` lists them).
 
-### Testing the code
-- Option 1: 
-  - Unplug the Pico from the computer
-  - Plug the Pico to a new power source
-- Option 2:
-  - Hit the stop button
-  - Close all open windows
-  - Open `main.py` and run it
-- In both cases, the Pico should show up in the `api` tmux session and communicate its parameters
+Then add the Pico to the [device registry](https://docs.google.com/spreadsheets/d/1ciNYkqTFreuF7spXqfPVz5j4dWS9rPG2Zydkkh57mLI/edit?pli=1&gid=167548878#gid=167548878).
 
+### Testing the code
+
+Unplug the USB and plug it back in. Within ten seconds the API's log
+shows the pico's `pico.heartbeat`, then its params post, then readings.
+`mpremote connect auto` opens the pico's REPL to watch its own prints.
 
 ## Reed flow meter on a Gw101
 

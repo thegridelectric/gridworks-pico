@@ -5,39 +5,34 @@ You will need a usbc - usbc data chord.
 
 ## Quick Start
 
+All from a terminal, with a USB-C data cable. `picotool` is in the
+one-time laptop setup in the repo README.
 
-**Steps 0 - 4 ALL are on a terminal window**
+1. `cd` to this directory in an up-to-date checkout.
+2. Hold BOOTSEL (the button closer to the USB-C) while plugging the Pico2
+   into USB.
+3. Confirm the drive appeared: `ls /Volumes` shows `RP2350`.
+4. Load the image:
 
- 0. `brew install picotool` (only need to do this once)
+   ```
+   picotool load Wiz-Pico2_2aaf30.uf2
+   ```
 
- 1. Navigate to this directory (after making sure this repository is local and up to date):
-   `cd $path/gridworks-pico/firmware/W5500-EVB-Pico2/`
-and then
+5. Unplug and plug back in, then check the banner names this board:
 
- 2. Hold BOOTSEL button while connecting the Pico2 to USB (the one _closer_ to the USB-C)
+   ```
+   mpremote connect auto exec "import os; print(os.uname().machine)"
+   ```
 
- 3. Confirm the RP2350 drive exists: `ls /Volumes`
- 4. load code:
+   prints `W5500-EVB-Pico2 with RP2350`. A stock Pico 2 or Pico 2 W image
+   boots on this board, since the chip is the same, and has no `WIZNET5K`.
 
- ```
- picotool load 	Wiz-Pico2_2aaf30.uf2
- ```
-Unplug and then plug back in the pico, and then open Thonny and in the lower right corner select the new micropython OS. In Thonny:
- 1. Verify at the top of the Shell window that the OS is for a Pico2 (grey text ends with `W5500-EVB-Pico2 with RP2350`)
- 2. In Thonny go to Tools -> manage packages -> 
- 3. Type `urequests` into the search prompt
- 4. Click on `urequests` when it comes up and then click on `install`. The `urequests` package will now be installed on the pico (in thonny, you should see `lib` in the drop-down window with a carrot; urequests is installed under that)
+The pico is now ready for `scripts/provision.py` (repo README, "Loading
+GridWorks firmware"), which installs `requests` and `urequests` itself.
 
-Without Thonny, the same install from the laptop, with the board's serial device and no other program holding it:
+## Features
 
-```
-uvx mpremote connect /dev/cu.usbmodemXXXX mip install requests urequests
-```
-
-After this you should be able to run the standard `provisioner.py` (after plugging into Ethernet and re-powering)
- ## Features
-
- - MicroPython v1.27.0-preview.83
+ - MicroPython v1.27.0-preview.85 (build 2aaf309)
  - Network module with WIZNET5K support
  - Pre-configured for W5500-EVB-Pico2 hardware
  - 20MHz SPI for optimal Ethernet performance
