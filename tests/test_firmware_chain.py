@@ -251,6 +251,70 @@ def test_read_temps_without_channel_names_leaves_temps_off(firmware, live_api, p
     assert meter.hot is None and meter.cold is None
 
 
+FLEET_APP_CONFIG = {
+    "ActorNodeName": "primary-btu",
+    "FlowChannelName": "primary-flow",
+    "SendHz": False,
+    "HotChannelName": "hp-lwt",
+    "ColdChannelName": "hp-ewt",
+    "CtChannelName": "primary-pump-ct",
+    "ThermistorBeta": 3977,
+    "CapturePeriodS": 60,
+    "GallonsPerPulse": 0.0009,
+    "AsyncCaptureDeltaGpmX100": 10,
+    "AsyncCaptureDeltaCelsiusX100": 20,
+    "AsyncCaptureDeltaCtVoltsX100": 20,
+}
+"""An app_config.json as the fleet firmware (params 100) saves it: no
+ReadTemps or ReadCt, and the CT as a volts channel."""
+
+
+def test_the_oldest_comms_config_still_boots(firmware, live_api, pico_fs):
+    """A comms_config.json as the oldest provisioner wrote it: a BackupUrl,
+    no PicoBoardVariant and no Country. The firmware ignores the extra key,
+    works the board out from the chip and leaves the radio's channels at
+    MicroPython's default."""
+    (pico_fs / "comms_config.json").write_text(
+        json.dumps(
+            {
+                "BaseUrl": live_api.base_url,
+                "BackupUrl": "http://beech.local:8000",
+                "WifiOrEthernet": "wifi",
+                "WifiName": "bench",
+                "WifiPassword": "bench",
+            }
+        )
+    )
+    meter = firmware["async_btu_main"].AsyncBtuMeter()
+    assert meter.country is None
+    assert meter.pico_board_variant in firmware["async_btu_main"].PICO_BOARD_VARIANTS
+    meter.boot()
+    assert sys.modules["network"].country_code is None
+    params = live_api.api.posts("async.btu.params")[0]
+    assert params.refused is None
+
+
+def test_a_pico_updated_from_the_fleet_firmware_waits_for_its_params(
+    firmware, live_api, pico_fs
+):
+    """The updated firmware reads none of flow, thermistors or CT until a
+    params answer says so; the fleet firmware's keys stay in the file,
+    unread."""
+    (pico_fs / "app_config.json").write_text(json.dumps(FLEET_APP_CONFIG))
+    meter = firmware["async_btu_main"].AsyncBtuMeter()
+    assert meter.read_flow is False and meter.flow_channel_name is None
+    assert meter.read_temps is False and meter.read_ct is False
+    params = meter.current_async_btu_params()
+    assert params["Version"] == "120"
+    assert not {"FlowChannelName", "CtChannelName", "HotChannelName"} & set(params)
+
+    meter.boot()
+    posted = live_api.api.posts("async.btu.params")[0]
+    assert posted.refused is None
+    assert posted.payload["ReadFlow"] is False and posted.payload["ReadCt"] is False
+    assert meter.adc is None, "no ADC capture until temps or the CT are on"
+
+
 def test_a_params_answer_turns_the_ct_on_then_off(firmware, live_api, pico_fs):
     machine = sys.modules["machine"]
     meter = firmware["async_btu_main"].AsyncBtuMeter()
