@@ -65,11 +65,27 @@ class Behavior(BaseModel):
     """Per actor node name, the params answer's values that differ from
     the post, as the scada's layout would set them."""
     CodeUpdate: str | None = None
-    """Path of a file whose bytes answer `code-update`; None answers the
-    JSON body that means no update is pending."""
+    """Path of the file served as a code update. Set together with
+    CodeUpdateActors."""
+    CodeUpdateActors: list[str] = []
+    """Actor node names that receive CodeUpdate. Any other actor's
+    code-update post is answered with the JSON body that means nothing
+    is pending."""
 
     @model_validator(mode="after")
     def read_ct_has_settings(self) -> Self:
         if self.ReadCt and self.Ct is None:
             raise ValueError("ReadCt true needs Ct, the settings it answers with")
+        return self
+
+    @model_validator(mode="after")
+    def code_update_names_its_actors(self) -> Self:
+        if self.CodeUpdate is not None and not self.CodeUpdateActors:
+            raise ValueError(
+                "CodeUpdate needs CodeUpdateActors, the actors that receive the file"
+            )
+        if self.CodeUpdate is None and self.CodeUpdateActors:
+            raise ValueError(
+                "CodeUpdateActors needs CodeUpdate, the file those actors receive"
+            )
         return self
