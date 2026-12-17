@@ -18,7 +18,7 @@ async def serve(port: int) -> None:
     await runner.setup()
     site = web.TCPSite(runner, "0.0.0.0", port)
     await site.start()
-    print(f"pico test API listening on :{port}")
+    print(f"pico test API listening on :{port}", flush=True)
     seen = 0
     try:
         while True:
@@ -28,7 +28,8 @@ async def serve(port: int) -> None:
                 verdict = r.refused or ("dropped" if r.status == 0 else "")
                 print(
                     f"{stamp} {r.status:>3} {r.actor or '-'}/{r.route} "
-                    f"{r.type_name}:{r.version} {verdict} {json.dumps(r.payload)}"
+                    f"{r.type_name}:{r.version} {verdict} {json.dumps(r.payload)}",
+                    flush=True,
                 )
             seen = len(api.received)
     finally:

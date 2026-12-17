@@ -40,11 +40,14 @@ HOT_ADC, COLD_ADC, CT_ADC = 0, 1, 2
 PARAMS_RETRY_S = 30
 FIRMWARE_COMMIT = "unstamped"
 """Stamped by provisioner_generator.py with the commit the build is generated from."""
+FLOW_KEYS = ("FlowChannelName", "SendHz", "GallonsPerPulse", "AsyncCaptureDeltaGpmX100")
+"""Present in app_config.json and the params post iff ReadFlow."""
 TEMPERATURE_KEYS = ("HotChannelName", "ColdChannelName", "ThermistorBeta", "AsyncCaptureDeltaCelsiusX100")
 """Present in app_config.json and the params post iff ReadTemps."""
 CT_KEYS = (
     "CtFundamentalChannelName",
     "CtPlainChannelName",
+    "CtDeviceType",
     "MainsHz",
     "CtRatio",
     "CtPrimaryTurns",
@@ -53,6 +56,8 @@ CT_KEYS = (
     "AsyncCaptureDeltaCtMicroAmps",
 )
 """Present in app_config.json and the params post iff ReadCt."""
+TEMP_KEYS = ("HotChannelName", "ColdChannelName")
+"""The names a ReadTemps answer must carry for the thermistors to be read."""
 ADC_REF_V = 3.3
 R_FIXED_KOHMS = 5.6
 THERMISTOR_R0_KOHMS = 10
@@ -452,11 +457,15 @@ def _atomic_write(path, data):
 
 class AsyncBtuMeter:
     '''
-    BTU meter: flow, hot and cold water temperatures and a circulator's CT
-    current, captured in hardware and measured once a second. Reports on
-    change (async) and on the capture period (sync, 60 s by default).
-    self.read_temps and self.read_ct come from the params answer; a fresh
-    pico reads neither until the scada says so.
+    The FTP Box's firmware (the Gw110 enclosure around a Gw101 board; the
+    "btu" in its names is historical): flow, hot and cold water
+    temperatures and a circulator's CT current, captured in hardware and
+    measured once a second. Reports on change (async) and on the capture
+    period (sync, 60 s by default). The three are independent sensor
+    groups: self.read_flow, self.read_temps and self.read_ct come from the
+    params answer, each with the group's settings behind it, and a fresh
+    pico reads none of them until the scada says so. A box may be a
+    remote CT alone.
     '''
     def __init__(self):
         # Unique ID
@@ -577,11 +586,19 @@ class AsyncBtuMeter:
         Otherwise set them to their default value
         '''
         self.actor_node_name = app_config.get("ActorNodeName", DEFAULT_ACTOR_NAME)
-        prefix = self.actor_node_name.replace("-btu", "")
-        self.flow_channel_name = app_config.get("FlowChannelName", f"{prefix}-flow")
-        # A pico is flow-only until a params answer says ReadTemps; the
-        # temperature names exist only then.
-        self.read_temps = app_config.get("ReadTemps", False)
+        # Flow, like the other two groups, is read once a params answer
+        # says ReadFlow and names the channel. A config saved before
+        # ReadFlow existed has no flag, so that pico boots with flow off
+        # and the scada's answer at boot turns it on.
+        self.read_flow = app_config.get("ReadFlow", False) and "FlowChannelName" in app_config
+        flow = app_config if self.read_flow else {}
+        self.flow_channel_name = flow.get("FlowChannelName")
+        self.send_hz = flow.get("SendHz", False)
+        self.gallons_per_pulse = flow.get("GallonsPerPulse", DEFAULT_GALLONS_PER_PULSE)
+        self.async_capture_delta_gpm_x_100 = flow.get("AsyncCaptureDeltaGpmX100", DEFAULT_ASYNC_CAPTURE_DELTA_GPM_X_100)
+        # A pico is flow-only until a params answer says ReadTemps and names
+        # both thermistor channels: a reading needs a channel to go to.
+        self.read_temps = app_config.get("ReadTemps", False) and all(k in app_config for k in TEMP_KEYS)
         self.hot_channel_name = app_config.get("HotChannelName") if self.read_temps else None
         self.cold_channel_name = app_config.get("ColdChannelName") if self.read_temps else None
         # Likewise the CT: read only once a params answer says ReadCt, and
@@ -590,17 +607,15 @@ class AsyncBtuMeter:
         ct = app_config if self.read_ct else {}
         self.ct_fundamental_channel_name = ct.get("CtFundamentalChannelName")
         self.ct_plain_channel_name = ct.get("CtPlainChannelName")
+        self.ct_device_type = ct.get("CtDeviceType")
         self.mains_hz = ct.get("MainsHz")
         self.ct_ratio = ct.get("CtRatio")
         self.ct_primary_turns = ct.get("CtPrimaryTurns")
         self.ct_burden_ohms = ct.get("CtBurdenOhms")
         self.ct_gain_x1000 = ct.get("CtGainX1000")
         self.async_capture_delta_ct_micro_amps = ct.get("AsyncCaptureDeltaCtMicroAmps")
-        self.send_hz = app_config.get("SendHz", False)
         self.thermistor_beta = app_config.get("ThermistorBeta", DEFAULT_THERMISTOR_BETA)
         self.capture_period_s = app_config.get("CapturePeriodS", DEFAULT_CAPTURE_PERIOD_S)
-        self.gallons_per_pulse = app_config.get("GallonsPerPulse", DEFAULT_GALLONS_PER_PULSE)
-        self.async_capture_delta_gpm_x_100 = app_config.get("AsyncCaptureDeltaGpmX100", DEFAULT_ASYNC_CAPTURE_DELTA_GPM_X_100)
         self.async_capture_delta_celsius_x_100 = app_config.get("AsyncCaptureDeltaCelsiusX100", DEFAULT_ASYNC_CAPTURE_DELTA_CELSIUS_X_100)
 
     def save_app_config(self, config_dict):
@@ -613,13 +628,10 @@ class AsyncBtuMeter:
         params = {
             "HwUid": self.hw_uid,
             "ActorNodeName": self.actor_node_name,
-            "FlowChannelName": self.flow_channel_name,
-            "SendHz": self.send_hz,
-            "ReadCt": self.read_ct,
+            "ReadFlow": self.read_flow,
             "ReadTemps": self.read_temps,
+            "ReadCt": self.read_ct,
             "CapturePeriodS": self.capture_period_s,
-            "GallonsPerPulse": self.gallons_per_pulse,
-            "AsyncCaptureDeltaGpmX100": self.async_capture_delta_gpm_x_100,
             "PicoBoardVariant": self.pico_board_variant,
             "MicropythonVersion": os.uname().release,
             "FirmwareCommit": FIRMWARE_COMMIT,
@@ -627,9 +639,15 @@ class AsyncBtuMeter:
             "TypeName": "async.btu.params",
             "Version": "120"
         }
+        if self.read_flow:
+            params["FlowChannelName"] = self.flow_channel_name
+            params["SendHz"] = self.send_hz
+            params["GallonsPerPulse"] = self.gallons_per_pulse
+            params["AsyncCaptureDeltaGpmX100"] = self.async_capture_delta_gpm_x_100
         if self.read_ct:
             params["CtFundamentalChannelName"] = self.ct_fundamental_channel_name
             params["CtPlainChannelName"] = self.ct_plain_channel_name
+            params["CtDeviceType"] = self.ct_device_type
             params["MainsHz"] = self.mains_hz
             params["CtRatio"] = self.ct_ratio
             params["CtPrimaryTurns"] = self.ct_primary_turns
@@ -655,18 +673,11 @@ class AsyncBtuMeter:
 
         PARAM_KEYS = (
             "ActorNodeName",
-            "FlowChannelName",
-            "SendHz",
+            "ReadFlow",
             "ReadTemps",
-            "HotChannelName",
-            "ColdChannelName",
-            "ThermistorBeta",
             "ReadCt",
             "CapturePeriodS",
-            "GallonsPerPulse",
-            "AsyncCaptureDeltaGpmX100",
-            "AsyncCaptureDeltaCelsiusX100",
-        ) + CT_KEYS
+        ) + FLOW_KEYS + TEMPERATURE_KEYS + CT_KEYS
 
         changed = any(
             k in updated_config and updated_config[k] != current.get(k)
@@ -680,6 +691,9 @@ class AsyncBtuMeter:
             k: updated_config.get(k, current.get(k))
             for k in PARAM_KEYS
         }
+        if not new_config["ReadFlow"]:
+            for k in FLOW_KEYS:
+                new_config.pop(k, None)
         if not new_config["ReadTemps"]:
             for k in TEMPERATURE_KEYS:
                 new_config.pop(k, None)
@@ -758,8 +772,9 @@ class AsyncBtuMeter:
         return channels
 
     def start_capture(self):
-        self.hall = HallCapture(self.pulse_pin)
-        self.hall.start()
+        if self.read_flow:
+            self.hall = HallCapture(self.pulse_pin)
+            self.hall.start()
         channels = self.adc_channels()
         if channels:
             self.adc = AdcCapture(channels)
@@ -779,7 +794,8 @@ class AsyncBtuMeter:
         # Raised out of a scheduled callback, an exception surfaces inside
         # whatever the main loop was running, where a bare except can hide it.
         try:
-            self.measure_flow()
+            if self.hall is not None:
+                self.measure_flow()
             if self.adc is not None:
                 self.measure_adc()
         except Exception as e:

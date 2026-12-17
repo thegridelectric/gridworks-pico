@@ -9,6 +9,8 @@ FIRMWARE_COMMIT_PATTERN = re.compile(r"^([0-9a-f]{40}(-dirty)?|unstamped)$")
 
 MAC_ADDRESS_PATTERN = re.compile(r"^([0-9a-f]{2}:){5}[0-9a-f]{2}$")
 
+PASCAL_CASE_PATTERN = re.compile(r"^[A-Z][A-Za-z0-9]*$")
+
 SPACEHEAT_NAME_PATTERN = re.compile(r"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$")
 
 
@@ -43,6 +45,16 @@ def is_non_negative_int(v: int) -> int:
         raise TypeError("Not an int!")
     if v < 0:
         raise ValueError(f"{v} must be non-negative")
+    return v
+
+
+def is_pascal_case(v: str) -> str:
+    if not isinstance(v, str):
+        raise ValueError(f"<{v}>: PascalCase must be a string.")
+
+    if not PASCAL_CASE_PATTERN.fullmatch(v):
+        raise ValueError(f"<{v}>: Fails PascalCase format.")
+
     return v
 
 
@@ -81,6 +93,11 @@ MacAddress = Annotated[
 NonNegativeInt = Annotated[
     StrictInt,
     Field(ge=0),
+]
+
+PascalCase = Annotated[
+    str,
+    BeforeValidator(is_pascal_case),
 ]
 
 PositiveFloat = Annotated[

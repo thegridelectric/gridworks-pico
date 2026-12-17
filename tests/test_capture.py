@@ -9,10 +9,18 @@ import sys
 
 import pytest
 
+FLOW_CONFIG = {
+    "ReadFlow": True,
+    "FlowChannelName": "primary-flow",
+    "SendHz": False,
+    "GallonsPerPulse": 0.0009,
+    "AsyncCaptureDeltaGpmX100": 10,
+}
 CT_CONFIG = {
     "ReadCt": True,
     "CtFundamentalChannelName": "primary-pump-fundamental",
     "CtPlainChannelName": "primary-pump-plain",
+    "CtDeviceType": "YhdcSct013100",
     "MainsHz": 60,
     "CtRatio": 2000,
     "CtPrimaryTurns": 1,
@@ -39,7 +47,8 @@ def counts_for_celsius(btu, celsius):
 
 
 def started_meter(firmware, pico_fs, config):
-    (pico_fs / "app_config.json").write_text(json.dumps(config))
+    """A meter with a flow meter plus whatever `config` turns on."""
+    (pico_fs / "app_config.json").write_text(json.dumps({**FLOW_CONFIG, **config}))
     meter = firmware["async_btu_main"].AsyncBtuMeter()
     meter.start_capture()
     return meter
@@ -308,7 +317,7 @@ def test_the_adc_is_idle_before_its_fifo_is_drained(firmware, pico_fs):
 def test_a_ct_change_past_the_delta_posts_at_once(firmware, pico_fs, live_api):
     """Switching a 0.1 A load off is past the 20 mA delta: the next report
     posts both CT channels without waiting for the sync."""
-    (pico_fs / "app_config.json").write_text(json.dumps(CT_CONFIG))
+    (pico_fs / "app_config.json").write_text(json.dumps({**FLOW_CONFIG, **CT_CONFIG}))
     meter = firmware["async_btu_main"].AsyncBtuMeter()
     meter.boot()
     meter.last_sync_report_s = sys.modules["utime"].time()
