@@ -172,7 +172,7 @@ async def test_unknown_word_is_refused(client: TestClient):
     assert r.status == 400
 
 
-async def test_code_update_answers_json_or_bytes(
+async def test_code_update_is_served_only_to_named_actors(
     api: PicoApi, client: TestClient, tmp_path: Path
 ):
     post = {
@@ -185,9 +185,18 @@ async def test_code_update_answers_json_or_bytes(
     assert await r.json() == NO_CODE_UPDATE
     code = tmp_path / "main_update.py"
     code.write_bytes(b"print('hi')\n")
-    api.behavior = Behavior(CodeUpdate=str(code))
+    r = await client.post("/_behavior", json={"CodeUpdate": str(code)})
+    assert r.status == 400
+    r = await client.post(
+        "/_behavior",
+        json={"CodeUpdate": str(code), "CodeUpdateActors": ["primary-btu"]},
+    )
+    assert r.status == 200
     r = await client.post("/primary-btu/code-update", json=post)
     assert await r.read() == b"print('hi')\n"
+    tank = {**post, "ActorNodeName": "tank1"}
+    r = await client.post("/tank1/code-update", json=tank)
+    assert await r.json() == NO_CODE_UPDATE
 
 
 async def test_not_found_mode(api: PicoApi, client: TestClient):
