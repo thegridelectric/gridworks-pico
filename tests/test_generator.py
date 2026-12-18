@@ -24,7 +24,7 @@ def test_inline_net_folds_net_py_in():
         ]
         assert not re.search(r"\bnet\.", "\n".join(code_lines))
         assert "class HttpClient" in out
-        assert ("class AsyncBtuMeter" in out) or ("class TankModule3" in out)
+        assert ("class FtpBox" in out) or ("class TankModule3" in out)
         compile(out, main_path, "exec")
 
 
@@ -78,7 +78,7 @@ def test_the_committed_outputs_are_built_from_the_committed_sources():
         pytest.skip("firmware sources or outputs have uncommitted edits")
     match = re.search(
         r'^FIRMWARE_COMMIT = "([0-9a-f]{40})"$',
-        (REPO / "btu_meter/async_btu_main_no_net.py").read_text(),
+        (REPO / "ftp_box/ftp_box_main_no_net.py").read_text(),
         flags=re.M,
     )
     assert match, "the outputs carry no FIRMWARE_COMMIT stamp"

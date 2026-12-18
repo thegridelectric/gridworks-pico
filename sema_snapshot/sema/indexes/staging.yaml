@@ -1,7 +1,9 @@
 staging: true
 staging_words:
 - type async.btu.params:120
+- type async.ftp.params:000
 - type pico.heartbeat:001
 staging_allow:
 - async.btu.params
+- async.ftp.params
 - pico.heartbeat

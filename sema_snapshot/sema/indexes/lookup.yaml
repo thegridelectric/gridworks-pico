@@ -16,6 +16,11 @@ types:
       '120': definitions/types/async.btu.params/120.yaml
       '110': definitions/types/async.btu.params/110.yaml
       '100': definitions/types/async.btu.params/100.yaml
+  async.ftp.params:
+    latest_version: '000'
+    versioning_strategy: literal
+    versions:
+      '000': definitions/types/async.ftp.params/000.yaml
   microvolts:
     latest_version: '100'
     versioning_strategy: literal

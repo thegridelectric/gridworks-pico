@@ -57,10 +57,10 @@ def test_a_wifi_comms_config_without_a_password_is_refused():
 
 def test_main_is_stamped_and_net_is_the_source():
     commit = "9f4c1d2e7a8b0c3d5e6f70819a2b3c4d5e6f7081"
-    files = provision.firmware_files("btu", commit)
+    files = provision.firmware_files("ftp", commit)
     assert set(files) == {"net.py", "main.py"}
     assert f'FIRMWARE_COMMIT = "{commit}"' in files["main.py"]
-    assert "class AsyncBtuMeter" in files["main.py"]
+    assert "class FtpBox" in files["main.py"]
     assert files["net.py"] == (REPO / "net.py").read_text()
 
 
@@ -88,13 +88,13 @@ def test_the_probe_output_is_read():
 @pytest.mark.parametrize(
     "argv",
     [
-        ["btu", "tank1", "--link", "ethernet", "--base-url", "http://x"],
-        ["btu", "primary-btu", "--link", "wifi", "--base-url", "http://x"],
-        ["btu", "primary-btu", "--link", "ethernet"],
-        ["btu", "primary-btu", "--base-url", "http://x"],
-        ["btu", "primary-btu", "--link", "wifi", "--wifi-name", "w", "--base-url", "x"],
+        ["ftp", "tank1", "--link", "ethernet", "--base-url", "http://x"],
+        ["ftp", "primary-btu", "--link", "wifi", "--base-url", "http://x"],
+        ["ftp", "primary-btu", "--link", "ethernet"],
+        ["ftp", "primary-btu", "--base-url", "http://x"],
+        ["ftp", "primary-btu", "--link", "wifi", "--wifi-name", "w", "--base-url", "x"],
         [
-            "btu",
+            "ftp",
             "primary-btu",
             "--link",
             "wifi",
@@ -123,7 +123,7 @@ def test_bad_arguments_are_refused(argv):
 def test_good_arguments_parse():
     args = provision.parse_args(
         [
-            "btu",
+            "ftp",
             "primary-btu",
             "--link",
             "wifi",
@@ -135,7 +135,7 @@ def test_good_arguments_parse():
             "http://192.168.2.200:8000",
         ]
     )
-    assert (args.kind, args.actor, args.device) == ("btu", "primary-btu", "auto")
+    assert (args.kind, args.actor, args.device) == ("ftp", "primary-btu", "auto")
     assert args.country == "GB"
 
 
@@ -147,7 +147,7 @@ def test_a_comms_config_file_fills_what_the_flags_leave_out(tmp_path):
         ' "PicoBoardVariant": "PicoWiznetEth2040"}'
     )
     args = provision.parse_args(
-        ["btu", "primary-btu", "--comms-config", str(comms), "--base-url", "http://b"]
+        ["ftp", "primary-btu", "--comms-config", str(comms), "--base-url", "http://b"]
     )
     assert (args.link, args.wifi_name, args.wifi_password) == (
         "wifi",
@@ -161,5 +161,5 @@ def test_a_comms_config_file_fills_what_the_flags_leave_out(tmp_path):
 def test_an_unreadable_comms_config_is_refused(tmp_path):
     with pytest.raises(SystemExit):
         provision.parse_args(
-            ["btu", "primary-btu", "--comms-config", str(tmp_path / "missing.json")]
+            ["ftp", "primary-btu", "--comms-config", str(tmp_path / "missing.json")]
         )

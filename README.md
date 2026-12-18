@@ -52,9 +52,9 @@ password comes from the `--comms-config` file, else `GW_WIFI_PASSWORD`,
 else a prompt.
 
 ```
-uv run python scripts/provision.py btu primary-btu --link wifi --wifi-name GridWorks --country US --base-url http://192.168.2.200:8000
+uv run python scripts/provision.py ftp primary-btu --link wifi --wifi-name GridWorks --country US --base-url http://192.168.2.200:8000
 uv run python scripts/provision.py tank tank1 --link ethernet --base-url http://192.168.2.200:8000
-uv run python scripts/provision.py btu primary-btu --comms-config comms_config.json
+uv run python scripts/provision.py ftp primary-btu --comms-config comms_config.json
 ```
 
 `--comms-config` takes the link, WiFi name and password, `Country` and

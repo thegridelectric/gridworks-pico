@@ -35,6 +35,19 @@ types:
       - spaceheat.name
       types: []
       versionless_types: []
+  async.ftp.params:
+    '000':
+      enums:
+      - pico.board.variant:000
+      formats:
+      - firmware.commit
+      - mac.address
+      - pascal.case
+      - positive.float
+      - positive.int
+      - spaceheat.name
+      types: []
+      versionless_types: []
   microvolts:
     '100':
       enums: []

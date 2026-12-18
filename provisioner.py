@@ -425,7 +425,7 @@ ADC2_PIN = 28
 
 # Other constants
 PARAMS_RETRY_S = 30
-FIRMWARE_COMMIT = "9e1b658f02f00b43dd656f2402399712cc100d49"
+FIRMWARE_COMMIT = "3b553be32b21cc652c13db0abef36ee3e0725319-dirty"
 \"\"\"Stamped by provisioner_generator.py with the commit the build is generated from.\"\"\"
 ADC_REF_UV = 3_300_000
 
@@ -800,7 +800,7 @@ if __name__ == "__main__":
     with open('main.py', 'w') as file:
         file.write(main_code)
 
-def write_btu_meter_main():
+def write_ftp_box_main():
     main_code = """
 import os
 import machine
@@ -842,7 +842,7 @@ HOT_ADC, COLD_ADC, CT_ADC = 0, 1, 2
 
 # Other constants
 PARAMS_RETRY_S = 30
-FIRMWARE_COMMIT = "9e1b658f02f00b43dd656f2402399712cc100d49"
+FIRMWARE_COMMIT = "3b553be32b21cc652c13db0abef36ee3e0725319-dirty"
 \"\"\"Stamped by provisioner_generator.py with the commit the build is generated from.\"\"\"
 FLOW_KEYS = ("FlowChannelName", "SendHz", "GallonsPerPulse", "AsyncCaptureDeltaGpmX100")
 \"\"\"Present in app_config.json and the params post iff ReadFlow.\"\"\"
@@ -1259,10 +1259,10 @@ def _atomic_write(path, data):
 # Main class
 # ---------------------------------
 
-class AsyncBtuMeter:
+class FtpBox:
     '''
-    The FTP Box's firmware (the Gw110 enclosure around a Gw101 board; the
-    "btu" in its names is historical): flow, hot and cold water
+    The Ftp Box's firmware (the Gw110: a Gw101 board in its enclosure):
+    flow, hot and cold water
     temperatures and a circulator's CT current, captured in hardware and
     measured once a second. Reports on change (async) and on the capture
     period (sync, 60 s by default). The three are independent sensor
@@ -1428,7 +1428,7 @@ class AsyncBtuMeter:
         except Exception as e:
             print(f"Error saving app config: {e}")
 
-    def current_async_btu_params(self):
+    def current_async_ftp_params(self):
         params = {
             "HwUid": self.hw_uid,
             "ActorNodeName": self.actor_node_name,
@@ -1440,8 +1440,8 @@ class AsyncBtuMeter:
             "MicropythonVersion": os.uname().release,
             "FirmwareCommit": FIRMWARE_COMMIT,
             "MacAddress": self.link.mac_address(),
-            "TypeName": "async.btu.params",
-            "Version": "120"
+            "TypeName": "async.ftp.params",
+            "Version": "000"
         }
         if self.read_flow:
             params["FlowChannelName"] = self.flow_channel_name
@@ -1466,9 +1466,9 @@ class AsyncBtuMeter:
         return params
 
     def update_app_config(self, late=False):
-        current = self.current_async_btu_params()
+        current = self.current_async_ftp_params()
         status, updated_config = self.http.post(
-            f"/{self.actor_node_name}/async-btu-params",
+            f"/{self.actor_node_name}/ftp-box-params",
             current,
             mode=1
         )
@@ -1743,7 +1743,7 @@ class AsyncBtuMeter:
 
             if about_nodes:
                 print(f"SYNC SEND → {about_nodes} {measurements}")
-                self.post_btu_data(about_nodes, measurements, units)
+                self.post_ftp_data(about_nodes, measurements, units)
                 self.last_sync_report_s = now_s
         else:
             about_nodes = []
@@ -1786,9 +1786,9 @@ class AsyncBtuMeter:
                     print(f"CT changed: {self.last_sent_ct_fundamental_amps:.3f} -> {self.ct_fundamental_amps:.3f} A fundamental")
 
             if about_nodes:
-                self.post_btu_data(about_nodes, measurements, units)
+                self.post_ftp_data(about_nodes, measurements, units)
 
-    def post_btu_data(self, about_nodes, measurements, units):
+    def post_ftp_data(self, about_nodes, measurements, units):
         payload = {
                 "HwUid": self.hw_uid,
                 "ChannelNameList": about_nodes,
@@ -1875,7 +1875,7 @@ class AsyncBtuMeter:
 
 
 if __name__ == "__main__":
-    b = AsyncBtuMeter()
+    b = FtpBox()
     b.start()
 
     """
@@ -1924,16 +1924,16 @@ def provision_tank_module():
 
 
 # -------------------------
-# BTU meter
+# Ftp Box
 # -------------------------
 
-def provision_btu_meter():
-    """Configure BTU meter app_config"""
+def provision_ftp_box():
+    """Configure Ftp Box app_config"""
     while True:
-        btu_name = input("BTU Name: 'dist-btu', 'store-btu', 'primary-btu', 'sieg-btu': ")
+        btu_name = input("Ftp Box actor name: 'dist-btu', 'store-btu', 'primary-btu', 'sieg-btu': ")
         if btu_name in {'primary-btu', 'store-btu', 'dist-btu', 'sieg-btu'}:
             break
-        print("Invalid BTU name")
+        print("Invalid Ftp Box actor name")
 
     config = {
         "ActorNodeName": btu_name,
@@ -2113,7 +2113,7 @@ elif 'main_revert.py' in os.listdir():
     # Write app_config.json and main code
     # -------------------------
     while True:
-        device_type = input("Is this Pico associated to a TankModule3 (enter '0') or an AsyncBtuMeter (enter '1'): ")
+        device_type = input("Is this Pico associated to a TankModule3 (enter '0') or an Ftp Box (enter '1'): ")
         if device_type in {'0', '1'}:
             break
         print('Please enter 0 or 1.')
@@ -2124,10 +2124,10 @@ elif 'main_revert.py' in os.listdir():
         write_net_py()
         write_tank_module_3_main()
     elif device_type == '1':
-        actor_name = provision_btu_meter()
-        print("This is a BTU meter.")
+        actor_name = provision_ftp_box()
+        print("This is an Ftp Box.")
         write_net_py()
-        write_btu_meter_main()
+        write_ftp_box_main()
 
     print(f"\n{'-'*40}\n[3/3] Success! Wrote 'main.py' on the Pico.\n{'-'*40}\n")
 

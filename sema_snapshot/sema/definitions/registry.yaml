@@ -1,6 +1,6 @@
 metadata:
   registry_version: "1.0"
-  last_updated: "2026-12-17T09:00:00Z"
+  last_updated: "2026-12-18T01:05:00Z"
   maintainer: "gridworks-energy"
 
 formats:
@@ -96,6 +96,8 @@ types:
   async.btu.params:
     latest_version: "120"
     owner: gridworks-energy
+    replaced_by:
+      - "async.ftp.params"
     versioning_strategy: "literal"
     description: "The params handshake between an async-btu pico and its scada: the pico posts its parameters at boot and the scada answers with the values to run with."
 
@@ -134,6 +136,28 @@ types:
         summary: "- PicoBoardVariant: add - MicropythonVersion: add"
         direct_dependencies:
           structural:
+            - "pico.board.variant:000"
+            - "positive.float"
+            - "positive.int"
+            - "spaceheat.name"
+
+  async.ftp.params:
+    latest_version: "000"
+    owner: gridworks-energy
+    versioning_strategy: "literal"
+    description: "The params handshake between a Gw110 Ftp Box pico and its scada: the pico posts its parameters at boot and the scada answers with the values to run with."
+
+    versions:
+      "000":
+        schema_url: "https://schemas.electricity.works/types/async.ftp.params/000"
+        created: "2026-12-18T01:05:00Z"
+        status: "staging"
+        summary: "Initial version: the fields of async.btu.params 120 under the Ftp Box name."
+        direct_dependencies:
+          structural:
+            - "firmware.commit"
+            - "mac.address"
+            - "pascal.case"
             - "pico.board.variant:000"
             - "positive.float"
             - "positive.int"

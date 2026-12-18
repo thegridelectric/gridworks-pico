@@ -15,9 +15,10 @@ from sema_snapshot.sema.base import SemaType, snake_to_pascal
 from sema_snapshot.sema.codec import SemaCodec
 from sema_snapshot.sema.enums.gw_str_enum import SemaEnum
 
-PARAMS_ROUTES = ("async-btu-params", "tank-module-params")
+PARAMS_ROUTES = ("ftp-box-params", "async-btu-params", "tank-module-params")
+"""async-btu-params stays for picos on the fleet firmware that speak async.btu.params."""
 FLOW_KEYS = ("FlowChannelName", "SendHz", "GallonsPerPulse", "AsyncCaptureDeltaGpmX100")
-"""The BTU params fields present iff ReadFlow."""
+"""The Ftp Box params fields present iff ReadFlow."""
 PICO_ROUTES = (
     "pico-heartbeat",
     "multichannel-snapshot",
@@ -114,7 +115,7 @@ class PicoApi:
             answer = {**decoded, **self.behavior.ParamsOverrides.get(actor or "", {})}
             if self.behavior.ReadTemps is not None:
                 answer["ReadTemps"] = self.behavior.ReadTemps
-            if route == "async-btu-params":
+            if route in ("ftp-box-params", "async-btu-params"):
                 self.answer_flow(answer)
                 self.answer_ct(answer)
             period = int(answer["CapturePeriodS"])
@@ -133,7 +134,7 @@ class PicoApi:
         return self.record(actor, route, payload, web.Response())
 
     def answer_flow(self, answer: dict) -> None:
-        """Set the BTU params answer's ReadFlow as the behaviour says."""
+        """Set the Ftp Box params answer's ReadFlow as the behaviour says."""
         if self.behavior.ReadFlow is None:
             return
         answer["ReadFlow"] = self.behavior.ReadFlow
@@ -142,7 +143,7 @@ class PicoApi:
                 answer.pop(key, None)
 
     def answer_ct(self, answer: dict) -> None:
-        """Set the BTU params answer's CT as the behaviour says."""
+        """Set the Ftp Box params answer's CT as the behaviour says."""
         if self.behavior.ReadCt is None:
             return
         for key in CtSettings.model_fields:

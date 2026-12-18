@@ -5,4 +5,4 @@ an `examples:` block. Generated from the authored examples (never edited
 by hand) and consumed by `roundtrip.py`. A type version without a sample
 is silently untested by the round-trip, so its absence is recorded here.
 
-Coverage: **11 of 11** seeded type versions have a sample.
+Coverage: **12 of 12** seeded type versions have a sample.

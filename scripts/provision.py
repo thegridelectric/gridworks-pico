@@ -3,13 +3,13 @@ provisioner writes (boot.py, comms_config.json, app_config.json, net.py
 and main.py), stamped with this checkout's commit, and the same proof
 that the pico can reach its API (a `new.pico` post from the pico itself).
 
-    uv run python scripts/provision.py btu primary-btu \\
+    uv run python scripts/provision.py ftp primary-btu \\
         --link wifi --wifi-name GridWorks --country US --base-url http://192.168.2.200:8000
 
 Or take the link, WiFi and API from a local comms_config.json, flags
 overriding it:
 
-    uv run python scripts/provision.py btu primary-btu --comms-config comms_config.json
+    uv run python scripts/provision.py ftp primary-btu --comms-config comms_config.json
 
 The WiFi password comes from that file, else GW_WIFI_PASSWORD, else a
 prompt; it is never an argument, so it stays out of the process list and
@@ -34,11 +34,11 @@ import provisioner_generator as gen  # noqa: E402
 
 ACTORS = {
     "tank": ("buffer", "tank1", "tank2", "tank3"),
-    "btu": ("primary-btu", "store-btu", "dist-btu", "sieg-btu"),
+    "ftp": ("primary-btu", "store-btu", "dist-btu", "sieg-btu"),
 }
 MAINS = {
     "tank": "tank_module/tank_module_3_main.py",
-    "btu": "btu_meter/async_btu_main.py",
+    "ftp": "ftp_box/ftp_box_main.py",
 }
 OLD_FILES = (
     "boot.py",

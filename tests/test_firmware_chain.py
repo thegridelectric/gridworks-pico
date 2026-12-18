@@ -21,10 +21,10 @@ def tick_heartbeat(firmware, meter):
 
 
 def test_boot_heartbeats_before_the_boot_posts(firmware, live_api):
-    meter = firmware["async_btu_main"].AsyncBtuMeter()
+    meter = firmware["ftp_box_main"].FtpBox()
     meter.boot()
     routes = [r.route for r in live_api.api.posts()]
-    assert routes[:3] == ["pico-heartbeat", "code-update", "async-btu-params"]
+    assert routes[:3] == ["pico-heartbeat", "code-update", "ftp-box-params"]
     beat = live_api.api.posts("pico.heartbeat")[0]
     assert beat.refused is None
     assert beat.payload["ResetCause"] == "PowerOn"
@@ -35,27 +35,27 @@ def test_boot_heartbeats_before_the_boot_posts(firmware, live_api):
 def test_the_site_country_is_set_before_the_wifi_joins(firmware, live_api, pico_fs):
     comms = json.loads((pico_fs / "comms_config.json").read_text())
     (pico_fs / "comms_config.json").write_text(json.dumps(comms | {"Country": "GB"}))
-    meter = firmware["async_btu_main"].AsyncBtuMeter()
+    meter = firmware["ftp_box_main"].FtpBox()
     meter.boot()
     assert sys.modules["network"].country_code == "GB"
     assert meter.link.is_up()
 
 
 def test_wifi_power_saving_is_off(firmware, live_api):
-    meter = firmware["async_btu_main"].AsyncBtuMeter()
+    meter = firmware["ftp_box_main"].FtpBox()
     meter.boot()
     network = sys.modules["network"]
     assert meter.link.nic.settings["pm"] == network.WLAN.PM_NONE
 
 
 def test_without_a_country_the_radio_keeps_its_default(firmware, live_api):
-    meter = firmware["async_btu_main"].AsyncBtuMeter()
+    meter = firmware["ftp_box_main"].FtpBox()
     meter.boot()
     assert sys.modules["network"].country_code is None
 
 
 def test_a_wifi_heartbeat_carries_the_signal_strength(firmware, live_api):
-    meter = firmware["async_btu_main"].AsyncBtuMeter()
+    meter = firmware["ftp_box_main"].FtpBox()
     meter.boot()
     beat = live_api.api.posts("pico.heartbeat")[0]
     assert beat.refused is None
@@ -74,19 +74,19 @@ def test_a_wired_heartbeat_has_no_signal_strength(firmware, live_api, pico_fs):
             }
         )
     )
-    meter = firmware["async_btu_main"].AsyncBtuMeter()
+    meter = firmware["ftp_box_main"].FtpBox()
     meter.boot()
     beat = live_api.api.posts("pico.heartbeat")[0]
     assert beat.refused is None
     assert "RssiDbm" not in beat.payload
 
 
-def test_params_120_validate_and_a_fresh_pico_reads_nothing(firmware, live_api):
-    meter = firmware["async_btu_main"].AsyncBtuMeter()
+def test_params_000_validate_and_a_fresh_pico_reads_nothing(firmware, live_api):
+    meter = firmware["ftp_box_main"].FtpBox()
     meter.boot()
-    params = live_api.api.posts("async.btu.params")[0]
+    params = live_api.api.posts("async.ftp.params")[0]
     assert params.refused is None
-    assert params.version == "120"
+    assert params.version == "000"
     assert params.payload["ReadFlow"] is False
     assert params.payload["ReadTemps"] is False
     assert params.payload["ReadCt"] is False
@@ -129,7 +129,7 @@ def test_a_config_saved_before_read_flow_boots_flow_off_and_takes_the_answer(
     firmware, live_api, pico_fs
 ):
     (pico_fs / "app_config.json").write_text(json.dumps(LEGACY_CONFIG))
-    meter = reboot(firmware)["async_btu_main"].AsyncBtuMeter()
+    meter = reboot(firmware)["ftp_box_main"].FtpBox()
     assert meter.read_flow is False, "no ReadFlow in the saved config means flow off"
     assert meter.read_temps is False, (
         "ReadTemps without names leaves the thermistors off"
@@ -146,7 +146,7 @@ def test_a_config_saved_before_read_flow_boots_flow_off_and_takes_the_answer(
         },
     )
     meter.boot()
-    params = live_api.api.posts("async.btu.params")[0]
+    params = live_api.api.posts("async.ftp.params")[0]
     assert params.refused is None
     assert (
         params.payload["ReadFlow"] is False and "FlowChannelName" not in params.payload
@@ -168,7 +168,7 @@ def test_a_config_saved_before_read_flow_boots_flow_off_and_takes_the_answer(
 
 def test_a_remote_ct_reads_neither_flow_nor_temps(firmware, live_api, pico_fs):
     machine = sys.modules["machine"]
-    meter = firmware["async_btu_main"].AsyncBtuMeter()
+    meter = firmware["ftp_box_main"].FtpBox()
     meter.boot()
     ct = CtSettings(
         CtFundamentalChannelName="dist-pump-fundamental",
@@ -188,11 +188,11 @@ def test_a_remote_ct_reads_neither_flow_nor_temps(firmware, live_api, pico_fs):
     assert saved["ReadFlow"] is False and "FlowChannelName" not in saved
     assert saved["ReadCt"] is True and saved["CtDeviceType"] == "YhdcSct006"
 
-    meter = reboot(firmware)["async_btu_main"].AsyncBtuMeter()
+    meter = reboot(firmware)["ftp_box_main"].FtpBox()
     assert meter.read_flow is False and meter.read_ct is True
     meter.boot()
     assert meter.hall is None and meter.adc is not None
-    params = live_api.api.posts("async.btu.params")[-1]
+    params = live_api.api.posts("async.ftp.params")[-1]
     assert params.refused is None
     assert (
         params.payload["ReadFlow"] is False and "GallonsPerPulse" not in params.payload
@@ -204,7 +204,7 @@ def test_a_late_params_answer_turning_temps_on_is_saved_then_resets(
     firmware, live_api, pico_fs
 ):
     machine = sys.modules["machine"]
-    meter = firmware["async_btu_main"].AsyncBtuMeter()
+    meter = firmware["ftp_box_main"].FtpBox()
     meter.boot()
     live_api.api.behavior = Behavior(
         ReadTemps=True,
@@ -228,10 +228,10 @@ def test_a_late_params_answer_turning_temps_on_is_saved_then_resets(
     )
 
     mods = reboot(firmware)
-    meter = mods["async_btu_main"].AsyncBtuMeter()
+    meter = mods["ftp_box_main"].FtpBox()
     assert meter.reset_cause == "SelfReset"
     assert meter.read_temps is True
-    params = meter.current_async_btu_params()
+    params = meter.current_async_ftp_params()
     assert params["HotChannelName"] == "hp-lwt" and params["ThermistorBeta"] == 3977
 
 
@@ -239,12 +239,12 @@ def test_read_temps_without_channel_names_leaves_temps_off(firmware, live_api, p
     """An answer that says ReadTemps but names no thermistor channel would
     put readings under null names; the meter stays flow-only instead."""
     machine = sys.modules["machine"]
-    meter = firmware["async_btu_main"].AsyncBtuMeter()
+    meter = firmware["ftp_box_main"].FtpBox()
     meter.boot()
     live_api.api.behavior = Behavior(ReadTemps=True)
     with pytest.raises(machine.ResetRequestedError):
         meter.update_app_config(late=True)
-    meter = reboot(firmware)["async_btu_main"].AsyncBtuMeter()
+    meter = reboot(firmware)["ftp_box_main"].FtpBox()
     assert meter.read_temps is False
     assert meter.hot_channel_name is None and meter.cold_channel_name is None
     meter.measure(None)
@@ -285,12 +285,12 @@ def test_the_oldest_comms_config_still_boots(firmware, live_api, pico_fs):
             }
         )
     )
-    meter = firmware["async_btu_main"].AsyncBtuMeter()
+    meter = firmware["ftp_box_main"].FtpBox()
     assert meter.country is None
-    assert meter.pico_board_variant in firmware["async_btu_main"].PICO_BOARD_VARIANTS
+    assert meter.pico_board_variant in firmware["ftp_box_main"].PICO_BOARD_VARIANTS
     meter.boot()
     assert sys.modules["network"].country_code is None
-    params = live_api.api.posts("async.btu.params")[0]
+    params = live_api.api.posts("async.ftp.params")[0]
     assert params.refused is None
 
 
@@ -301,15 +301,15 @@ def test_a_pico_updated_from_the_fleet_firmware_waits_for_its_params(
     params answer says so; the fleet firmware's keys stay in the file,
     unread."""
     (pico_fs / "app_config.json").write_text(json.dumps(FLEET_APP_CONFIG))
-    meter = firmware["async_btu_main"].AsyncBtuMeter()
+    meter = firmware["ftp_box_main"].FtpBox()
     assert meter.read_flow is False and meter.flow_channel_name is None
     assert meter.read_temps is False and meter.read_ct is False
-    params = meter.current_async_btu_params()
-    assert params["Version"] == "120"
+    params = meter.current_async_ftp_params()
+    assert params["Version"] == "000"
     assert not {"FlowChannelName", "CtChannelName", "HotChannelName"} & set(params)
 
     meter.boot()
-    posted = live_api.api.posts("async.btu.params")[0]
+    posted = live_api.api.posts("async.ftp.params")[0]
     assert posted.refused is None
     assert posted.payload["ReadFlow"] is False and posted.payload["ReadCt"] is False
     assert meter.adc is None, "no ADC capture until temps or the CT are on"
@@ -317,7 +317,7 @@ def test_a_pico_updated_from_the_fleet_firmware_waits_for_its_params(
 
 def test_a_params_answer_turns_the_ct_on_then_off(firmware, live_api, pico_fs):
     machine = sys.modules["machine"]
-    meter = firmware["async_btu_main"].AsyncBtuMeter()
+    meter = firmware["ftp_box_main"].FtpBox()
     meter.boot()
     ct = CtSettings(
         CtFundamentalChannelName="primary-pump-fundamental",
@@ -336,9 +336,9 @@ def test_a_params_answer_turns_the_ct_on_then_off(firmware, live_api, pico_fs):
     saved = json.loads((pico_fs / "app_config.json").read_text())
     assert saved["ReadCt"] is True and saved["MainsHz"] == 50
 
-    meter = reboot(firmware)["async_btu_main"].AsyncBtuMeter()
+    meter = reboot(firmware)["ftp_box_main"].FtpBox()
     assert meter.read_ct is True
-    params = meter.current_async_btu_params()
+    params = meter.current_async_ftp_params()
     assert {k: params[k] for k in CtSettings.model_fields} == ct.model_dump()
 
     live_api.api.behavior = Behavior(ReadCt=False)
@@ -355,7 +355,7 @@ def test_two_failures_rebuild_two_more_reset(firmware, live_api):
     network = sys.modules["network"]
     machine = sys.modules["machine"]
     net = firmware["net"]
-    meter = firmware["async_btu_main"].AsyncBtuMeter()
+    meter = firmware["ftp_box_main"].FtpBox()
     meter.boot()
     rebuilds_at_boot = network.rebuilds
     live_api.api.behavior = Behavior(Mode=ApiMode.NotFound)
@@ -378,7 +378,7 @@ def test_two_failures_rebuild_two_more_reset(firmware, live_api):
 def test_a_timed_out_post_is_a_failure_and_costs_the_bound(firmware, live_api):
     utime = sys.modules["utime"]
     net = firmware["net"]
-    meter = firmware["async_btu_main"].AsyncBtuMeter()
+    meter = firmware["ftp_box_main"].FtpBox()
     meter.boot()
     live_api.api.behavior = Behavior(Mode=ApiMode.Slow, SlowS=net.POST_TIMEOUT_S * 0.2)
     before = utime.time()
@@ -388,7 +388,7 @@ def test_a_timed_out_post_is_a_failure_and_costs_the_bound(firmware, live_api):
 
 
 def test_a_dropped_connection_is_a_failure(firmware, live_api):
-    meter = firmware["async_btu_main"].AsyncBtuMeter()
+    meter = firmware["ftp_box_main"].FtpBox()
     meter.boot()
     live_api.api.behavior = Behavior(Mode=ApiMode.Drop)
     meter.heartbeat.post()
@@ -399,7 +399,7 @@ def test_after_a_self_reset_the_next_one_waits_for_the_budget(firmware, live_api
     machine = sys.modules["machine"]
     utime = sys.modules["utime"]
     net = firmware["net"]
-    meter = firmware["async_btu_main"].AsyncBtuMeter()
+    meter = firmware["ftp_box_main"].FtpBox()
     meter.boot()
     live_api.api.behavior = Behavior(Mode=ApiMode.NotFound)
     with pytest.raises(machine.ResetRequestedError):
@@ -407,7 +407,7 @@ def test_after_a_self_reset_the_next_one_waits_for_the_budget(firmware, live_api
             tick_heartbeat(firmware, meter)
 
     mods = reboot(firmware)
-    meter = mods["async_btu_main"].AsyncBtuMeter()
+    meter = mods["ftp_box_main"].FtpBox()
     assert meter.reset_cause == "SelfReset"
     assert meter.link.self_reset_count == 1
     assert meter.link.reset_budget_s() == net.SELF_RESET_BUDGET_S
@@ -424,7 +424,7 @@ def test_after_a_self_reset_the_next_one_waits_for_the_budget(firmware, live_api
     assert machine.mem32[net.watchdog_scratch_addr(1)] == 2
 
     mods = reboot(firmware)
-    meter = mods["async_btu_main"].AsyncBtuMeter()
+    meter = mods["ftp_box_main"].FtpBox()
     assert meter.link.reset_budget_s() == 2 * net.SELF_RESET_BUDGET_S
 
 
@@ -443,7 +443,7 @@ def test_the_first_200_clears_the_self_reset_count(firmware, live_api):
     net = firmware["net"]
     machine.mem32[net.watchdog_scratch_addr(0)] = net.SELF_RESET_MARKER
     machine.mem32[net.watchdog_scratch_addr(1)] = 3
-    meter = firmware["async_btu_main"].AsyncBtuMeter()
+    meter = firmware["ftp_box_main"].FtpBox()
     assert meter.link.self_reset_count == 3
     assert machine.mem32[net.watchdog_scratch_addr(0)] == 0, (
         "the marker is cleared as soon as it is read"
@@ -457,7 +457,7 @@ def test_a_watchdog_boot_without_the_marker_says_watchdog(firmware):
     machine = sys.modules["machine"]
     machine.set_reset_cause(machine.WDT_RESET)
     try:
-        meter = firmware["async_btu_main"].AsyncBtuMeter()
+        meter = firmware["ftp_box_main"].FtpBox()
         assert meter.reset_cause == "Watchdog"
     finally:
         machine.set_reset_cause(machine.PWRON_RESET)
@@ -481,7 +481,7 @@ def test_tank_module_sync_timer_starts_on_the_offset(firmware, live_api):
 
 def test_a_failed_data_post_waits_for_the_next_heartbeat(firmware, live_api, pico_fs):
     (pico_fs / "app_config.json").write_text(json.dumps(FLOW_CONFIG))
-    meter = reboot(firmware)["async_btu_main"].AsyncBtuMeter()
+    meter = reboot(firmware)["ftp_box_main"].FtpBox()
     meter.boot()
     live_api.api.behavior = Behavior(Mode=ApiMode.NotFound)
     meter.gpm = 1.0
@@ -520,7 +520,7 @@ def test_tank_module_holds_data_posts_after_a_failure(firmware, live_api):
 
 
 def test_every_wifi_connect_starts_from_inactive(firmware):
-    meter = firmware["async_btu_main"].AsyncBtuMeter()
+    meter = firmware["ftp_box_main"].FtpBox()
     meter.link.connect()
     assert meter.link.nic.is_active and meter.link.is_up()
     assert meter.link.nic.deactivations == 0, (
@@ -536,7 +536,7 @@ def test_every_wifi_connect_starts_from_inactive(firmware):
 def test_a_timed_out_association_is_tried_again_from_inactive(firmware):
     network = sys.modules["network"]
     network.fail_next_associations(1)
-    meter = firmware["async_btu_main"].AsyncBtuMeter()
+    meter = firmware["ftp_box_main"].FtpBox()
     meter.link.connect()
     assert meter.link.is_up()
     assert meter.link.nic.deactivations == 1, (
@@ -548,7 +548,7 @@ def test_connect_gives_up_after_the_attempts(firmware):
     network = sys.modules["network"]
     net = firmware["net"]
     network.fail_next_associations(net.CONNECT_ATTEMPTS)
-    meter = firmware["async_btu_main"].AsyncBtuMeter()
+    meter = firmware["ftp_box_main"].FtpBox()
     before = sys.modules["utime"].time()
     with pytest.raises(RuntimeError):
         meter.link.connect()
@@ -568,7 +568,7 @@ def test_an_ethernet_rebuild_deactivates_the_chip_first(firmware, live_api, pico
         "PicoBoardVariant": "PicoWiznetEth2040",
     }
     (pico_fs / "comms_config.json").write_text(json.dumps(comms))
-    meter = firmware["async_btu_main"].AsyncBtuMeter()
+    meter = firmware["ftp_box_main"].FtpBox()
     meter.boot()
     first_nic = meter.link.nic
     live_api.api.behavior = Behavior(Mode=ApiMode.NotFound)
@@ -585,7 +585,7 @@ def test_params_retry_right_after_a_rebuild(firmware, live_api):
     network = sys.modules["network"]
     network.set_associates(False)
     try:
-        meter = firmware["async_btu_main"].AsyncBtuMeter()
+        meter = firmware["ftp_box_main"].FtpBox()
         meter.boot()
         assert not meter.params_answered
         assert meter.link.failures == 3, (
@@ -598,6 +598,6 @@ def test_params_retry_right_after_a_rebuild(firmware, live_api):
         assert meter.params_answered, (
             "the params post went as soon as the link was back"
         )
-        assert live_api.api.posts("async.btu.params")[-1].refused is None
+        assert live_api.api.posts("async.ftp.params")[-1].refused is None
     finally:
         network.set_associates(True)

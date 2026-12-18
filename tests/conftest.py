@@ -19,12 +19,12 @@ REPO = Path(__file__).resolve().parent.parent
 for path in (
     REPO / "tests" / "micropython_stubs",
     REPO,
-    REPO / "btu_meter",
+    REPO / "ftp_box",
     REPO / "tank_module",
 ):
     sys.path.insert(0, str(path))
 
-FIRMWARE_MODULES = ("net", "async_btu_main", "tank_module_3_main")
+FIRMWARE_MODULES = ("net", "ftp_box_main", "tank_module_3_main")
 
 
 class LiveApi:
@@ -92,7 +92,7 @@ def pico_fs(tmp_path, monkeypatch, live_api):
 @pytest.fixture
 def firmware(pico_fs):
     """Fresh firmware modules and stand-ins for one test; returns the
-    imported `net`, `async_btu_main` and `tank_module_3_main`."""
+    imported `net`, `ftp_box_main` and `tank_module_3_main`."""
     for name in (*FIRMWARE_MODULES, "machine", "network", "utime", "urequests"):
         sys.modules.pop(name, None)
     mods = {name: importlib.import_module(name) for name in FIRMWARE_MODULES}

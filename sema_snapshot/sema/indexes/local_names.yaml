@@ -4,6 +4,7 @@ enums:
   spaceheat.telemetry.name: spaceheat.telemetry.name
 types:
   async.btu.params: async.btu.params
+  async.ftp.params: async.ftp.params
   microvolts: microvolts
   multichannel.snapshot: multichannel.snapshot
   new.code: new.code

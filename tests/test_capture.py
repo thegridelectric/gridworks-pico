@@ -1,4 +1,4 @@
-"""The BTU meter's once-a-second measurement over its capture rings. A
+"""The Ftp Box's once-a-second measurement over its capture rings. A
 test writes what the ADC and the hall PIO would have written into the
 rings, moves the DMA write address to say how far the hardware got, and
 fires the measure timer; the viper reductions run as plain Python."""
@@ -49,7 +49,7 @@ def counts_for_celsius(btu, celsius):
 def started_meter(firmware, pico_fs, config):
     """A meter with a flow meter plus whatever `config` turns on."""
     (pico_fs / "app_config.json").write_text(json.dumps({**FLOW_CONFIG, **config}))
-    meter = firmware["async_btu_main"].AsyncBtuMeter()
+    meter = firmware["ftp_box_main"].FtpBox()
     meter.start_capture()
     return meter
 
@@ -60,7 +60,7 @@ def fill_adc(meter, seconds, sample):
     converts AINSEL, the first channel, first), and `sample(position,
     frame)` gives its code. Lowers the DMA's remaining count by the samples
     written."""
-    btu = sys.modules["async_btu_main"]
+    btu = sys.modules["ftp_box_main"]
     nch = len(meter.adc.channels)
     ring = meter.adc.ring.cast("H")
     written = btu.DMA_COUNT - meter.adc.dma.count
@@ -93,12 +93,12 @@ def amps_for_counts(btu, rms_counts):
 def test_a_block_sum_of_squares_is_a_small_int(firmware):
     """The viper CT sums return through an int32 array into Python; under
     2^30 they stay small ints, never a heap-allocated big int."""
-    btu = firmware["async_btu_main"]
+    btu = firmware["ftp_box_main"]
     assert btu.ADC_BLOCK_FRAMES * btu.ADC_MID_COUNTS**2 < 2**30
 
 
 def test_temperatures_and_ct_from_one_second(firmware, pico_fs):
-    btu = firmware["async_btu_main"]
+    btu = firmware["ftp_box_main"]
     meter = started_meter(firmware, pico_fs, {**TEMPS_CONFIG, **CT_CONFIG})
     hot, cold = counts_for_celsius(btu, 45.0), counts_for_celsius(btu, 21.0)
     ct = ct_sample(300)
@@ -116,7 +116,7 @@ def test_temperatures_and_ct_from_one_second(firmware, pico_fs):
 def test_plain_rms_carries_the_harmonics_and_the_fundamental_does_not(
     firmware, pico_fs
 ):
-    btu = firmware["async_btu_main"]
+    btu = firmware["ftp_box_main"]
     meter = started_meter(firmware, pico_fs, CT_CONFIG)
     ct = ct_sample(300, harmonics=[(3, 150), (5, 90)])
     fill_adc(meter, 1, lambda position, frame: ct(frame))
@@ -142,7 +142,7 @@ def test_a_ct_mean_off_the_bias_is_no_reading(firmware, pico_fs):
 
 
 def test_an_open_thermistor_is_a_fault_not_a_temperature(firmware, pico_fs):
-    btu = firmware["async_btu_main"]
+    btu = firmware["ftp_box_main"]
     meter = started_meter(firmware, pico_fs, TEMPS_CONFIG)
     cold = counts_for_celsius(btu, 21.0)
     fill_adc(meter, 1, lambda position, frame: (4095, cold)[position])
@@ -163,7 +163,7 @@ def test_a_flow_only_meter_starts_no_adc(firmware, pico_fs):
 def write_edges(meter, stamps):
     """Append PIO timestamps (the timebase counts down) to the hall ring and
     lower the DMA's remaining count by as many."""
-    btu = sys.modules["async_btu_main"]
+    btu = sys.modules["ftp_box_main"]
     ring = meter.hall.ring.cast("I")
     written = btu.DMA_COUNT - meter.hall.dma.count
     for i, stamp in enumerate(stamps):
@@ -172,7 +172,7 @@ def write_edges(meter, stamps):
 
 
 def test_flow_from_the_edge_intervals(firmware, pico_fs):
-    btu = firmware["async_btu_main"]
+    btu = firmware["ftp_box_main"]
     meter = started_meter(firmware, pico_fs, {})
     write_edges(meter, [0xF000_0000 - 20_000 * i for i in range(51)])
 
@@ -184,7 +184,7 @@ def test_flow_from_the_edge_intervals(firmware, pico_fs):
 
 
 def test_intervals_span_the_timebase_wrap(firmware, pico_fs):
-    btu = firmware["async_btu_main"]
+    btu = firmware["ftp_box_main"]
     meter = started_meter(firmware, pico_fs, {})
     write_edges(meter, [30_000 - 10_000 * i for i in range(10)])
 
@@ -213,7 +213,7 @@ def test_a_late_tick_keeps_the_channels_in_order(firmware, pico_fs):
     """Two seconds unread at three channels is more than the ring holds:
     the second is skipped, and the next second's channels are still in
     their places."""
-    btu = firmware["async_btu_main"]
+    btu = firmware["ftp_box_main"]
     meter = started_meter(firmware, pico_fs, {**TEMPS_CONFIG, **CT_CONFIG})
     hot, cold = counts_for_celsius(btu, 45.0), counts_for_celsius(btu, 21.0)
     ct = ct_sample(300)
@@ -235,7 +235,7 @@ def test_a_late_tick_keeps_the_channels_in_order(firmware, pico_fs):
 
 
 def test_temps_only_reads_two_channels(firmware, pico_fs):
-    btu = firmware["async_btu_main"]
+    btu = firmware["ftp_box_main"]
     meter = started_meter(firmware, pico_fs, TEMPS_CONFIG)
     assert meter.adc.channels == [btu.HOT_ADC, btu.COLD_ADC]
     hot, cold = counts_for_celsius(btu, 60.0), counts_for_celsius(btu, 30.0)
@@ -248,7 +248,7 @@ def test_temps_only_reads_two_channels(firmware, pico_fs):
 
 
 def test_a_spent_adc_dma_is_rearmed(firmware, pico_fs):
-    btu = firmware["async_btu_main"]
+    btu = firmware["ftp_box_main"]
     meter = started_meter(firmware, pico_fs, CT_CONFIG)
     meter.adc.dma.count = btu.DMA_REARM_BELOW - 1
 
@@ -261,7 +261,7 @@ def test_a_spent_adc_dma_is_rearmed(firmware, pico_fs):
 
 
 def test_a_spent_hall_dma_is_rearmed_and_pairs_on(firmware, pico_fs):
-    btu = firmware["async_btu_main"]
+    btu = firmware["ftp_box_main"]
     meter = started_meter(firmware, pico_fs, {})
     write_edges(meter, [0xF000_0000 - 20_000 * i for i in range(10)])
     meter.measure(None)
@@ -276,7 +276,7 @@ def test_a_spent_hall_dma_is_rearmed_and_pairs_on(firmware, pico_fs):
 
 
 def test_a_lapped_hall_ring_reads_the_newest_stamps(firmware, pico_fs):
-    btu = firmware["async_btu_main"]
+    btu = firmware["ftp_box_main"]
     meter = started_meter(firmware, pico_fs, {})
     write_edges(meter, [0xF000_0000 - 50_000 * i for i in range(5)])
     meter.measure(None)
@@ -304,7 +304,7 @@ def test_the_adc_is_idle_before_its_fifo_is_drained(firmware, pico_fs):
     running by the previous firmware across a soft reset) lands after the
     drain and shifts every frame by one channel. start() waits for READY,
     so the drain takes that sample too."""
-    btu = firmware["async_btu_main"]
+    btu = firmware["ftp_box_main"]
     mem32 = sys.modules["machine"].mem32
     mem32.reads.clear()
 
@@ -318,7 +318,7 @@ def test_a_ct_change_past_the_delta_posts_at_once(firmware, pico_fs, live_api):
     """Switching a 0.1 A load off is past the 20 mA delta: the next report
     posts both CT channels without waiting for the sync."""
     (pico_fs / "app_config.json").write_text(json.dumps({**FLOW_CONFIG, **CT_CONFIG}))
-    meter = firmware["async_btu_main"].AsyncBtuMeter()
+    meter = firmware["ftp_box_main"].FtpBox()
     meter.boot()
     meter.last_sync_report_s = sys.modules["utime"].time()
     meter.ct_fundamental_amps, meter.ct_plain_amps = 0.107, 0.109

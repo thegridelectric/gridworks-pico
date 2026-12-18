@@ -17,7 +17,7 @@ class ApiMode(StrEnum):
 
 
 class CtSettings(BaseModel):
-    """The CT settings a BTU params answer carries when ReadCt is true.
+    """The CT settings an Ftp Box params answer carries when ReadCt is true.
     Every one is required."""
 
     model_config = ConfigDict(extra="forbid")
@@ -50,13 +50,13 @@ class Behavior(BaseModel):
     """How long an Away server refuses connections before listening
     again and returning to Ok."""
     ReadFlow: bool | None = None
-    """Added to every BTU params answer when set; left out when None. False
+    """Added to every Ftp Box params answer when set; left out when None. False
     leaves every flow setting out of the answer; True keeps the post's (or
     ParamsOverrides')."""
     ReadTemps: bool | None = None
     """Added to every params answer when set; left out when None."""
     ReadCt: bool | None = None
-    """Added to every BTU params answer when set; left out when None. True
+    """Added to every Ftp Box params answer when set; left out when None. True
     answers with the settings in Ct; False leaves every CT setting out of
     the answer."""
     Ct: CtSettings | None = None

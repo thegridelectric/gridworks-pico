@@ -54,7 +54,7 @@ def write_tank_module_3_main():
 """
 
 # ----------------------------------------------------
-# 4 - End of tank3 main, beggining of btu main
+# 4 - End of tank3 main, beginning of ftp box main
 # ----------------------------------------------------
 
 step4 = """
@@ -62,14 +62,14 @@ step4 = """
     with open('main.py', 'w') as file:
         file.write(main_code)
 
-def write_btu_meter_main():
+def write_ftp_box_main():
     main_code = \"\"\"
 """
 
 
 
 # ----------------------------------------------------
-# 5 - End of btu main, end of provisioner
+# 5 - End of ftp box main, end of provisioner
 # ----------------------------------------------------
 
 step5 = """
@@ -119,16 +119,16 @@ def provision_tank_module():
 
 
 # -------------------------
-# BTU meter
+# Ftp Box
 # -------------------------
 
-def provision_btu_meter():
-    \"\"\"Configure BTU meter app_config\"\"\"
+def provision_ftp_box():
+    \"\"\"Configure Ftp Box app_config\"\"\"
     while True:
-        btu_name = input("BTU Name: 'dist-btu', 'store-btu', 'primary-btu', 'sieg-btu': ")
+        btu_name = input("Ftp Box actor name: 'dist-btu', 'store-btu', 'primary-btu', 'sieg-btu': ")
         if btu_name in {'primary-btu', 'store-btu', 'dist-btu', 'sieg-btu'}:
             break
-        print("Invalid BTU name")
+        print("Invalid Ftp Box actor name")
 
     config = {
         "ActorNodeName": btu_name,
@@ -308,7 +308,7 @@ elif 'main_revert.py' in os.listdir():
     # Write app_config.json and main code
     # -------------------------
     while True:
-        device_type = input("Is this Pico associated to a TankModule3 (enter '0') or an AsyncBtuMeter (enter '1'): ")
+        device_type = input("Is this Pico associated to a TankModule3 (enter '0') or an Ftp Box (enter '1'): ")
         if device_type in {'0', '1'}:
             break
         print('Please enter 0 or 1.')
@@ -319,10 +319,10 @@ elif 'main_revert.py' in os.listdir():
         write_net_py()
         write_tank_module_3_main()
     elif device_type == '1':
-        actor_name = provision_btu_meter()
-        print("This is a BTU meter.")
+        actor_name = provision_ftp_box()
+        print("This is an Ftp Box.")
         write_net_py()
-        write_btu_meter_main()
+        write_ftp_box_main()
 
     print(f"\\n{'-'*40}\\n[3/3] Success! Wrote 'main.py' on the Pico.\\n{'-'*40}\\n")
 
@@ -347,10 +347,10 @@ of boot.py writes this one."""
 import re
 import subprocess
 
-FIRMWARE_SOURCES = ("net.py", "tank_module/tank_module_3_main.py", "btu_meter/async_btu_main.py")
+FIRMWARE_SOURCES = ("net.py", "tank_module/tank_module_3_main.py", "ftp_box/ftp_box_main.py")
 OUTPUTS = {
     "tank_module/tank_module_3_main.py": "tank_module/tank_module_3_main_no_net.py",
-    "btu_meter/async_btu_main.py": "btu_meter/async_btu_main_no_net.py",
+    "ftp_box/ftp_box_main.py": "ftp_box/ftp_box_main_no_net.py",
 }
 
 
@@ -392,9 +392,9 @@ def build(commit, sources):
     """The three outputs as {path: text}."""
     net_py = sources["net.py"]
     tank_module_3_main = stamp(sources["tank_module/tank_module_3_main.py"], commit)
-    async_btu_main = stamp(sources["btu_meter/async_btu_main.py"], commit)
+    ftp_box_main = stamp(sources["ftp_box/ftp_box_main.py"], commit)
     outputs = {
-        "provisioner.py": step1 + step2 + embed(net_py) + step3 + embed(tank_module_3_main) + step4 + embed(async_btu_main) + step5,
+        "provisioner.py": step1 + step2 + embed(net_py) + step3 + embed(tank_module_3_main) + step4 + embed(ftp_box_main) + step5,
     }
     for main_path, out_path in OUTPUTS.items():
         outputs[out_path] = inline_net(stamp(sources[main_path], commit), net_py)

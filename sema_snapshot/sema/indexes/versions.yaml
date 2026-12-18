@@ -25,6 +25,13 @@ types:
           - PicoBoardVariant: add
           - MicropythonVersion: add
 
+  async.ftp.params:
+    latest_version: "000"
+    versioning_strategy: "literal"
+    versions:
+      "000":
+        summary: "Initial version: the fields of async.btu.params 120 under the Ftp Box name."
+
   microvolts:
     latest_version: "100"
     versioning_strategy: "literal"

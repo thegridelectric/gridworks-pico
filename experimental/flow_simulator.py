@@ -1,4 +1,4 @@
-"""Flow meter simulator: a pico that plays hall pulses into a BTU meter's
+"""Flow meter simulator: a pico that plays hall pulses into an Ftp Box's
 flow input, for the bench.
 
 The rates in RATES_HZ play in turn, DWELL_S seconds each. Each line

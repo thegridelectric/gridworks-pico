@@ -8,6 +8,7 @@ brokers only. It MUST NOT be used against hybrid or production brokers.
 Staging words in this snapshot:
 
 - type async.btu.params:120
+- type async.ftp.params:000
 - type pico.heartbeat:001
 
 The seed's `staging.allow` list names the words whose staging versions this

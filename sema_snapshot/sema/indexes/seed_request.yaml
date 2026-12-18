@@ -10,14 +10,17 @@
 # The dependency closure brings in the formats and enums.
 
 staging:
-  # async.btu.params 120 and pico.heartbeat 001 are on the bench before
-  # they are published; this snapshot is dev-only until they are.
-  allow: [async.btu.params, pico.heartbeat]
+  # async.ftp.params 000, async.btu.params 120 and pico.heartbeat 001 are on
+  # the bench before they are published; this snapshot is dev-only until
+  # they are.
+  allow: [async.btu.params, async.ftp.params, pico.heartbeat]
 
 initial_targets:
   types:
     async.btu.params:
       versions: ["100", "110", "120"]
+    async.ftp.params:
+      versions: ["000"]
     tank.module.params:
       versions: ["200", "210"]
     multichannel.snapshot:

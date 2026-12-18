@@ -455,10 +455,10 @@ def _atomic_write(path, data):
 # Main class
 # ---------------------------------
 
-class AsyncBtuMeter:
+class FtpBox:
     '''
-    The FTP Box's firmware (the Gw110 enclosure around a Gw101 board; the
-    "btu" in its names is historical): flow, hot and cold water
+    The Ftp Box's firmware (the Gw110: a Gw101 board in its enclosure):
+    flow, hot and cold water
     temperatures and a circulator's CT current, captured in hardware and
     measured once a second. Reports on change (async) and on the capture
     period (sync, 60 s by default). The three are independent sensor
@@ -624,7 +624,7 @@ class AsyncBtuMeter:
         except Exception as e:
             print(f"Error saving app config: {e}")
 
-    def current_async_btu_params(self):
+    def current_async_ftp_params(self):
         params = {
             "HwUid": self.hw_uid,
             "ActorNodeName": self.actor_node_name,
@@ -636,8 +636,8 @@ class AsyncBtuMeter:
             "MicropythonVersion": os.uname().release,
             "FirmwareCommit": FIRMWARE_COMMIT,
             "MacAddress": self.link.mac_address(),
-            "TypeName": "async.btu.params",
-            "Version": "120"
+            "TypeName": "async.ftp.params",
+            "Version": "000"
         }
         if self.read_flow:
             params["FlowChannelName"] = self.flow_channel_name
@@ -662,9 +662,9 @@ class AsyncBtuMeter:
         return params
 
     def update_app_config(self, late=False):
-        current = self.current_async_btu_params()
+        current = self.current_async_ftp_params()
         status, updated_config = self.http.post(
-            f"/{self.actor_node_name}/async-btu-params",
+            f"/{self.actor_node_name}/ftp-box-params",
             current,
             mode=1
         )
@@ -939,7 +939,7 @@ class AsyncBtuMeter:
 
             if about_nodes:
                 print(f"SYNC SEND → {about_nodes} {measurements}")
-                self.post_btu_data(about_nodes, measurements, units)
+                self.post_ftp_data(about_nodes, measurements, units)
                 self.last_sync_report_s = now_s
         else:
             about_nodes = []
@@ -982,9 +982,9 @@ class AsyncBtuMeter:
                     print(f"CT changed: {self.last_sent_ct_fundamental_amps:.3f} -> {self.ct_fundamental_amps:.3f} A fundamental")
 
             if about_nodes:
-                self.post_btu_data(about_nodes, measurements, units)
+                self.post_ftp_data(about_nodes, measurements, units)
 
-    def post_btu_data(self, about_nodes, measurements, units):
+    def post_ftp_data(self, about_nodes, measurements, units):
         payload = {
                 "HwUid": self.hw_uid,
                 "ChannelNameList": about_nodes,
@@ -1071,5 +1071,5 @@ class AsyncBtuMeter:
 
 
 if __name__ == "__main__":
-    b = AsyncBtuMeter()
+    b = FtpBox()
     b.start()
